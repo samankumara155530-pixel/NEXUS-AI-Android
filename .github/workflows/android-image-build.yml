@@ -20,8 +20,8 @@ permissions:
   contents: read
 
 jobs:
-  debug-build:
-    name: Compile NEXUS AI Debug APK
+  release-build:
+    name: Build NEXUS AI Signed Release APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
