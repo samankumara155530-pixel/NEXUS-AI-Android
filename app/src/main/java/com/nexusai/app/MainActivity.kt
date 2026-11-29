@@ -498,6 +498,7 @@ internal fun NexusApp(accessToken: String) {
     var imageAspectRatio by remember { mutableStateOf("1:1") }
     var imageQuality by remember { mutableStateOf("standard") }
     var chatImageMode by remember { mutableStateOf(false) }
+    var pendingChatImagePrompt by remember { mutableStateOf<String?>(null) }
     var isGeneratingImage by remember { mutableStateOf(false) }
     var generatedImage by remember { mutableStateOf<Bitmap?>(null) }
     var imageGenerationMessage by remember { mutableStateOf("") }
@@ -944,7 +945,33 @@ internal fun NexusApp(accessToken: String) {
                 }
             }
 
-            chatMessages = chatMessages + reply
+            val imageAction = Regex(
+                """\[\[NEXUS_IMAGE_REQUEST\]\](.*?)\[\[/NEXUS_IMAGE_REQUEST\]\]""",
+                setOf(RegexOption.DOT_MATCHES_ALL)
+            ).find(reply)
+            val visibleReply = if (imageAction != null) {
+                val requestedImagePrompt = imageAction.groupValues[1].trim()
+                if (requestedImagePrompt.isNotBlank()) {
+                    pendingChatImagePrompt = requestedImagePrompt
+                    chatImageMode = true
+                    imageGenerationMessage = if (sinhala) {
+                        "Gemini ඔබගේ ඉල්ලීම අනුව රූපය සූදානම් කරමින්..."
+                    } else {
+                        "Gemini is preparing your image..."
+                    }
+                }
+                reply.replace(imageAction.value, "").trim()
+            } else {
+                reply
+            }
+
+            chatMessages = chatMessages + visibleReply.ifBlank {
+                if (imageAction != null) {
+                    if (sinhala) "ඔබගේ රූප ඉල්ලීම සකස් කළා." else "Your image request is ready."
+                } else {
+                    reply
+                }
+            }
             isSending = false
         }
     }
@@ -1087,6 +1114,15 @@ internal fun NexusApp(accessToken: String) {
             } finally {
                 isGeneratingImage = false
             }
+        }
+    }
+
+    LaunchedEffect(pendingChatImagePrompt) {
+        val requestedImagePrompt = pendingChatImagePrompt
+        if (!requestedImagePrompt.isNullOrBlank() && !isGeneratingImage) {
+            imagePrompt = requestedImagePrompt
+            pendingChatImagePrompt = null
+            generateImage()
         }
     }
 
