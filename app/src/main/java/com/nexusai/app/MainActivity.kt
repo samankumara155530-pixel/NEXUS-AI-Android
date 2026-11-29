@@ -81,9 +81,6 @@ private const val KEY_ALIAS = "NEXUS_AI_ENCRYPTION_KEY"
 private const val BACKEND_URL =
     "https://nexus-ai-backend-six.vercel.app/chat"
 
-// Temporary image-only backend target for the isolated preview test branch.
-private const val IMAGE_API_BASE_URL =
-    "https://nexus-ai-backend-h3s80itrp-ncgpt.vercel.app"
 
 // MAIN ACTIVITY
 
@@ -959,7 +956,7 @@ internal fun NexusApp(accessToken: String) {
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val connection = (URL("${IMAGE_API_BASE_URL}/image-usage")
+                    val connection = (URL("https://nexus-ai-backend-six.vercel.app/image-usage")
                         .openConnection() as HttpURLConnection)
                     try {
                         connection.requestMethod = "GET"
@@ -1005,7 +1002,7 @@ internal fun NexusApp(accessToken: String) {
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val connection = (URL("${IMAGE_API_BASE_URL}/generate-image")
+                    val connection = (URL("https://nexus-ai-backend-six.vercel.app/generate-image")
                         .openConnection() as HttpURLConnection)
                     try {
                         connection.requestMethod = "POST"
