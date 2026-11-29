@@ -6,6 +6,7 @@ on:
       - feature/image-generation-clean
       - test/image-location-preview
       - feature/gemini-image-director-chat
+      - test/gemini-image-director-preview
   pull_request:
     branches:
       - main
