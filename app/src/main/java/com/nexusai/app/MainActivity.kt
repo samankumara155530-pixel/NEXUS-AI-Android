@@ -79,7 +79,7 @@ private const val KEY_MEMORIES = "nexus_smart_memories"
 private const val KEY_ALIAS = "NEXUS_AI_ENCRYPTION_KEY"
 
 private const val BACKEND_URL =
-    "https://nexus-ai-backend-six.vercel.app/chat"
+    "https://nexus-ai-backend-git-feature-gemini-image-director-chat-ncgpt.vercel.app/chat"
 
 
 // MAIN ACTIVITY
