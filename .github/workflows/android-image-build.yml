@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/image-generation-clean
+      - test/image-location-preview
   pull_request:
     branches:
       - main
