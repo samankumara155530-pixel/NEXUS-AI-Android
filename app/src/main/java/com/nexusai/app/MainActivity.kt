@@ -1011,8 +1011,8 @@ internal fun NexusApp(accessToken: String) {
 
     // IMAGE GENERATION
 
-    fun generateImage() {
-        val cleanPrompt = imagePrompt.trim()
+    fun generateImage(promptOverride: String? = null) {
+        val cleanPrompt = (promptOverride ?: imagePrompt).trim()
         if (cleanPrompt.isEmpty() || isGeneratingImage) return
         if (cleanPrompt.length > 1900) {
             imageGenerationMessage = if (sinhala) "විස්තරය අක්ෂර 1900කට වඩා දිගුයි." else "Prompt must be 1900 characters or less."
@@ -1122,7 +1122,7 @@ internal fun NexusApp(accessToken: String) {
         if (!requestedImagePrompt.isNullOrBlank() && !isGeneratingImage) {
             imagePrompt = requestedImagePrompt
             pendingChatImagePrompt = null
-            generateImage()
+            generateImage(requestedImagePrompt)
         }
     }
 
