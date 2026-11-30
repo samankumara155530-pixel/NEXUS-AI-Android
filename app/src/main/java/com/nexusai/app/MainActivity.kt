@@ -4,6 +4,8 @@ package com.nexusai.app
 import android.Manifest
 import android.content.*
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.provider.MediaStore
@@ -18,6 +20,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -499,6 +503,15 @@ internal fun NexusApp(accessToken: String) {
     var noteText by remember {
         mutableStateOf("")
     }
+
+    // Chat-triggered image generation state.
+    var chatImageMode by remember { mutableStateOf(false) }
+    var pendingChatImagePrompt by remember { mutableStateOf<String?>(null) }
+    var isGeneratingImage by remember { mutableStateOf(false) }
+    var generatedImage by remember { mutableStateOf<Bitmap?>(null) }
+    var imageGenerationMessage by remember { mutableStateOf("") }
+    var imageAspectRatio by remember { mutableStateOf("1:1") }
+    var imageQuality by remember { mutableStateOf("standard") }
 
     var calendarEventTitle by remember {
         mutableStateOf("")
@@ -1002,8 +1015,124 @@ internal fun NexusApp(accessToken: String) {
                 }
             }
 
-            chatMessages = chatMessages + reply
+            val imageAction = Regex(
+                """\[\[NEXUS_IMAGE_REQUEST\]\](.*?)\[\[/NEXUS_IMAGE_REQUEST\]\]""",
+                setOf(RegexOption.DOT_MATCHES_ALL)
+            ).find(reply)
+
+            val visibleReply = if (imageAction != null) {
+                val requestedImagePrompt = imageAction.groupValues[1].trim()
+                if (requestedImagePrompt.isNotBlank()) {
+                    pendingChatImagePrompt = requestedImagePrompt
+                    chatImageMode = true
+                    imageGenerationMessage = if (sinhala) {
+                        "Gemini ඔබගේ ඉල්ලීම අනුව රූපය සූදානම් කරමින්..."
+                    } else {
+                        "Gemini is preparing your image..."
+                    }
+                }
+                reply.replace(imageAction.value, "").trim()
+            } else {
+                reply
+            }
+
+            chatMessages = chatMessages + visibleReply.ifBlank {
+                if (imageAction != null) {
+                    if (sinhala) "ඔබගේ රූප ඉල්ලීම සකස් කළා." else "Your image request is ready."
+                } else {
+                    reply
+                }
+            }
             isSending = false
+        }
+    }
+
+
+    // CHAT IMAGE GENERATION — reuses the existing authenticated backend route.
+    fun generateChatImage(promptOverride: String) {
+        val cleanPrompt = promptOverride.trim()
+        if (cleanPrompt.isBlank() || isGeneratingImage) return
+        if (cleanPrompt.length > 1900) {
+            imageGenerationMessage = if (sinhala) "රූප විස්තරය ඉතා දිගුයි." else "Image prompt is too long."
+            return
+        }
+
+        isGeneratingImage = true
+        generatedImage = null
+        imageGenerationMessage = if (sinhala) "රූපය නිර්මාණය කරමින්..." else "Generating image..."
+
+        scope.launch {
+            try {
+                val bitmap = withContext(Dispatchers.IO) {
+                    val connection = URL("https://nexus-ai-backend-six.vercel.app/generate-image")
+                        .openConnection() as HttpURLConnection
+                    try {
+                        connection.requestMethod = "POST"
+                        connection.connectTimeout = 20000
+                        connection.readTimeout = 100000
+                        connection.doOutput = true
+                        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        connection.setRequestProperty("Accept", "application/json")
+                        connection.setRequestProperty(
+                            "Authorization",
+                            "Bearer ${NexusAuthManager.refreshAccessToken(context, accessToken)}"
+                        )
+
+                        val qualityGuidance = when (imageQuality) {
+                            "high" -> "High detail, refined lighting, carefully rendered details."
+                            "cinematic" -> "Premium cinematic quality, professional lighting, rich composition."
+                            else -> "Balanced clean image quality with clear subject and natural details."
+                        }
+                        val body = JSONObject()
+                            .put("prompt", cleanPrompt)
+                            .put("aspectRatio", imageAspectRatio)
+                            .put("qualityGuidance", qualityGuidance)
+
+                        connection.outputStream.use {
+                            it.write(body.toString().toByteArray(Charsets.UTF_8))
+                        }
+
+                        val code = connection.responseCode
+                        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                        val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        if (code !in 200..299) {
+                            val error = try { JSONObject(responseText).optString("error") } catch (_: Exception) { "" }
+                            throw IllegalStateException(error.ifBlank { "HTTP $code" })
+                        }
+
+                        val json = JSONObject(responseText)
+                        if (!json.optBoolean("success", false)) {
+                            throw IllegalStateException(json.optString("error").ifBlank { "Image generation failed." })
+                        }
+                        val encoded = json.optString("imageBase64")
+                        if (encoded.isBlank()) throw IllegalStateException("Image data was empty.")
+                        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            ?: throw IllegalStateException("Could not decode generated image.")
+                    } finally {
+                        connection.disconnect()
+                    }
+                }
+
+                generatedImage = bitmap
+                imageGenerationMessage = if (sinhala) "රූපය සාර්ථකව නිර්මාණය කළා." else "Image generated successfully."
+            } catch (error: Exception) {
+                imageGenerationMessage = if (sinhala) {
+                    "රූපය නිර්මාණය කළ නොහැකි වුණා: ${error.localizedMessage ?: "නොදන්නා දෝෂයක්"}"
+                } else {
+                    "Could not generate image: ${error.localizedMessage ?: "Unknown error"}"
+                }
+            } finally {
+                isGeneratingImage = false
+            }
+        }
+    }
+
+    LaunchedEffect(pendingChatImagePrompt, isGeneratingImage) {
+        val requestedPrompt = pendingChatImagePrompt
+        if (!requestedPrompt.isNullOrBlank() && !isGeneratingImage) {
+            pendingChatImagePrompt = null
+            generateChatImage(requestedPrompt)
         }
     }
 
@@ -1412,6 +1541,46 @@ internal fun NexusApp(accessToken: String) {
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        if (chatImageMode) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (isGeneratingImage) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(if (sinhala) "ඔබගේ රූපය සකස් කරමින්..." else "Preparing your image...")
+                                    }
+                                }
+                                if (imageGenerationMessage.isNotBlank()) {
+                                    Text(imageGenerationMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                generatedImage?.let { bitmap ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(18.dp)
+                                    ) {
+                                        Image(
+                                            bitmap = bitmap.asImageBitmap(),
+                                            contentDescription = if (sinhala) "නිර්මාණය කළ රූපය" else "Generated image",
+                                            modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                                        )
+                                    }
+                                }
+                                TextButton(
+                                    onClick = {
+                                        chatImageMode = false
+                                        generatedImage = null
+                                        imageGenerationMessage = ""
+                                    }
+                                ) {
+                                    Text(if (sinhala) "රූපය සඟවන්න" else "Hide image")
                                 }
                             }
                         }
