@@ -92,9 +92,8 @@ private fun getStableDeviceId(context: Context): String {
 }
 
 
-private const val BACKEND_BASE_URL =
-    "https://nexus-ai-backend-six.vercel.app"
-private const val BACKEND_URL = "$BACKEND_BASE_URL/chat"
+private val BACKEND_BASE_URL = BuildConfig.NEXUS_BACKEND_BASE_URL.trimEnd('/')
+private val BACKEND_URL = "$BACKEND_BASE_URL/chat"
 
 // MAIN ACTIVITY
 
@@ -901,7 +900,7 @@ internal fun NexusApp(accessToken: String) {
 
                                 requestMethod = "POST"
                                 connectTimeout = 20000
-                                readTimeout = 30000
+                                readTimeout = 50000
                                 doOutput = true
 
                                 setRequestProperty(
