@@ -36,7 +36,7 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Build preview-connected debug APK
-        run: gradle --no-daemon :app:assembleDebug -PnexusBackendBaseUrl=https://nexus-ai-backend-8qa0gvft0-ncgpt.vercel.app
+        run: gradle --no-daemon :app:assembleDebug
       - name: Upload preview APK
         uses: actions/upload-artifact@v4
         with:
