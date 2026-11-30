@@ -989,10 +989,10 @@ internal fun NexusApp(accessToken: String) {
                                 receivedImageReferenceBase64 = referenceBase64
                                 receivedImageReferenceMimeType = imageReference.optString("mimeType").ifBlank { "image/jpeg" }
                                 receivedImageReferenceAttribution = listOf(
-                                    imageReference.optString("title"),
-                                    imageReference.optString("license"),
-                                    imageReference.optString("artist"),
-                                    imageReference.optString("pageUrl")
+                                    imageReference?.optString("title").orEmpty(),
+                                    imageReference?.optString("license").orEmpty(),
+                                    imageReference?.optString("artist").orEmpty(),
+                                    imageReference?.optString("pageUrl").orEmpty()
                                 ).filter { it.isNotBlank() }.joinToString(" · ")
                             }
 
