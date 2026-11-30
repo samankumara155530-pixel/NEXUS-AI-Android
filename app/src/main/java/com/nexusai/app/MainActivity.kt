@@ -84,7 +84,9 @@ private data class ChatImageRequest(
     val prompt: String,
     val referenceImageBase64: String?,
     val referenceImageMimeType: String,
-    val attribution: String
+    val attribution: String,
+    val aspectRatio: String,
+    val quality: String
 )
 
 private const val KEY_STABLE_DEVICE_ID = "stable_device_id"
@@ -1099,7 +1101,9 @@ internal fun NexusApp(accessToken: String) {
                         prompt = requestedImagePrompt,
                         referenceImageBase64 = receivedImageReferenceBase64,
                         referenceImageMimeType = receivedImageReferenceMimeType,
-                        attribution = receivedImageReferenceAttribution
+                        attribution = receivedImageReferenceAttribution,
+                        aspectRatio = imageAspectRatio,
+                        quality = imageQuality
                     )
                 )
             }
@@ -1112,6 +1116,10 @@ internal fun NexusApp(accessToken: String) {
     LaunchedEffect(imageRequestQueue) {
         for (request in imageRequestQueue) {
             val messageIndex = request.messageIndex
+            if (request.prompt.length > 1900) {
+                chatImageStatuses[messageIndex] = if (sinhala) "රූප විස්තරය ඉතා දිගුයි." else "Image prompt is too long."
+                continue
+            }
             chatImageStatuses[messageIndex] = if (sinhala) "රූපය නිර්මාණය කරමින්..." else "Generating image..."
             try {
                 val bitmap = withContext(Dispatchers.IO) {
@@ -1129,14 +1137,14 @@ internal fun NexusApp(accessToken: String) {
                             "Bearer ${NexusAuthManager.refreshAccessToken(context, accessToken)}"
                         )
 
-                        val qualityGuidance = when (imageQuality) {
+                        val qualityGuidance = when (request.quality) {
                             "high" -> "High detail, refined lighting, carefully rendered details."
                             "cinematic" -> "Premium cinematic quality, professional lighting, rich composition."
                             else -> "Balanced clean image quality with clear subject and natural details."
                         }
                         val body = JSONObject()
                             .put("prompt", request.prompt)
-                            .put("aspectRatio", imageAspectRatio)
+                            .put("aspectRatio", request.aspectRatio)
                             .put("qualityGuidance", qualityGuidance)
                         if (!request.referenceImageBase64.isNullOrBlank()) {
                             body.put("referenceImageBase64", request.referenceImageBase64)
