@@ -506,6 +506,7 @@ internal fun NexusApp(accessToken: String) {
 
     // Chat-triggered image generation state.
     var chatImageMode by remember { mutableStateOf(false) }
+    var chatImageMessageIndex by remember { mutableIntStateOf(-1) }
     var pendingChatImagePrompt by remember { mutableStateOf<String?>(null) }
     var pendingChatImageReferenceBase64 by remember { mutableStateOf<String?>(null) }
     var pendingChatImageReferenceMimeType by remember { mutableStateOf("image/jpeg") }
@@ -1065,6 +1066,9 @@ internal fun NexusApp(accessToken: String) {
                     reply
                 }
             }
+            if (imageAction != null && !pendingChatImagePrompt.isNullOrBlank()) {
+                chatImageMessageIndex = chatMessages.lastIndex
+            }
             isSending = false
         }
     }
@@ -1504,6 +1508,64 @@ internal fun NexusApp(accessToken: String) {
                                                     InkBlue
                                             )
 
+                                            if (!isUser && index == chatImageMessageIndex && chatImageMode) {
+                                                Spacer(Modifier.height(10.dp))
+
+                                                if (isGeneratingImage) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        CircularProgressIndicator(
+                                                            modifier = Modifier.size(20.dp),
+                                                            strokeWidth = 2.dp
+                                                        )
+                                                        Text(
+                                                            if (sinhala) "ඔබගේ රූපය සකස් කරමින්..." else "Preparing your image...",
+                                                            color = if (dark) Color.White else InkBlue
+                                                        )
+                                                    }
+                                                }
+
+                                                if (imageGenerationMessage.isNotBlank()) {
+                                                    Text(
+                                                        imageGenerationMessage,
+                                                        color = if (dark) Color.LightGray else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+
+                                                generatedImage?.let { bitmap ->
+                                                    Image(
+                                                        bitmap = bitmap.asImageBitmap(),
+                                                        contentDescription = if (sinhala) "නිර්මාණය කළ රූපය" else "Generated image",
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .heightIn(max = 380.dp)
+                                                            .clip(RoundedCornerShape(12.dp)),
+                                                        contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                                                    )
+                                                }
+
+                                                if (imageReferenceAttribution.isNotBlank()) {
+                                                    Text(
+                                                        "Reference: $imageReferenceAttribution",
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        style = MaterialTheme.typography.labelSmall
+                                                    )
+                                                }
+
+                                                TextButton(
+                                                    onClick = {
+                                                        chatImageMode = false
+                                                        generatedImage = null
+                                                        imageGenerationMessage = ""
+                                                        imageReferenceAttribution = ""
+                                                    }
+                                                ) {
+                                                    Text(if (sinhala) "රූපය සඟවන්න" else "Hide image")
+                                                }
+                                            }
+
                                             Row(
                                                 Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.End
@@ -1571,54 +1633,6 @@ internal fun NexusApp(accessToken: String) {
                                             }
                                         }
                                     }
-                                }
-                            }
-                        }
-
-                        if (chatImageMode) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (isGeneratingImage) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(if (sinhala) "ඔබගේ රූපය සකස් කරමින්..." else "Preparing your image...")
-                                    }
-                                }
-                                if (imageGenerationMessage.isNotBlank()) {
-                                    Text(imageGenerationMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                generatedImage?.let { bitmap ->
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(18.dp)
-                                    ) {
-                                        Image(
-                                            bitmap = bitmap.asImageBitmap(),
-                                            contentDescription = if (sinhala) "නිර්මාණය කළ රූපය" else "Generated image",
-                                            modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
-                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit
-                                        )
-                                    }
-                                }
-                                if (imageReferenceAttribution.isNotBlank()) {
-                                    Text(
-                                        "Reference: $imageReferenceAttribution",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                                TextButton(
-                                    onClick = {
-                                        chatImageMode = false
-                                        generatedImage = null
-                                        imageGenerationMessage = ""
-                                        imageReferenceAttribution = ""
-                                    }
-                                ) {
-                                    Text(if (sinhala) "රූපය සඟවන්න" else "Hide image")
                                 }
                             }
                         }
