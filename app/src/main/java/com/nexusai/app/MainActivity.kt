@@ -509,6 +509,7 @@ internal fun NexusApp(accessToken: String) {
     var chatImageMode by remember { mutableStateOf(false) }
     var pendingChatImagePrompt by remember { mutableStateOf<String?>(null) }
     var pendingChatImageReferenceBase64 by remember { mutableStateOf<String?>(null) }
+    var pendingChatImageReferenceMimeType by remember { mutableStateOf("image/jpeg") }
     var imageReferenceAttribution by remember { mutableStateOf("") }
     var isGeneratingImage by remember { mutableStateOf(false) }
     var generatedImage by remember { mutableStateOf<Bitmap?>(null) }
@@ -885,6 +886,7 @@ internal fun NexusApp(accessToken: String) {
         scope.launch {
 
             var receivedImageReferenceBase64: String? = null
+            var receivedImageReferenceMimeType = "image/jpeg"
             var receivedImageReferenceAttribution = ""
             val reply = withContext(Dispatchers.IO) {
 
@@ -985,6 +987,7 @@ internal fun NexusApp(accessToken: String) {
                             val referenceBase64 = imageReference?.optString("imageBase64").orEmpty()
                             if (referenceBase64.isNotBlank() && referenceBase64.length <= 3_000_000) {
                                 receivedImageReferenceBase64 = referenceBase64
+                                receivedImageReferenceMimeType = imageReference.optString("mimeType").ifBlank { "image/jpeg" }
                                 receivedImageReferenceAttribution = listOf(
                                     imageReference.optString("title"),
                                     imageReference.optString("license"),
@@ -1042,6 +1045,7 @@ internal fun NexusApp(accessToken: String) {
                 if (requestedImagePrompt.isNotBlank()) {
                     pendingChatImagePrompt = requestedImagePrompt
                     pendingChatImageReferenceBase64 = receivedImageReferenceBase64
+                    pendingChatImageReferenceMimeType = receivedImageReferenceMimeType
                     imageReferenceAttribution = receivedImageReferenceAttribution
                     chatImageMode = true
                     imageGenerationMessage = if (sinhala) {
@@ -1068,7 +1072,7 @@ internal fun NexusApp(accessToken: String) {
 
 
     // CHAT IMAGE GENERATION — reuses the existing authenticated backend route.
-    fun generateChatImage(promptOverride: String, referenceImageBase64: String?) {
+    fun generateChatImage(promptOverride: String, referenceImageBase64: String?, referenceImageMimeType: String) {
         val cleanPrompt = promptOverride.trim()
         if (cleanPrompt.isBlank() || isGeneratingImage) return
         if (cleanPrompt.length > 1900) {
@@ -1108,6 +1112,7 @@ internal fun NexusApp(accessToken: String) {
                             .put("qualityGuidance", qualityGuidance)
                         if (!referenceImageBase64.isNullOrBlank()) {
                             body.put("referenceImageBase64", referenceImageBase64)
+                            body.put("referenceImageMimeType", referenceImageMimeType)
                         }
 
                         connection.outputStream.use {
@@ -1153,10 +1158,12 @@ internal fun NexusApp(accessToken: String) {
     LaunchedEffect(pendingChatImagePrompt, isGeneratingImage) {
         val requestedPrompt = pendingChatImagePrompt
         val referenceImage = pendingChatImageReferenceBase64
+        val referenceMimeType = pendingChatImageReferenceMimeType
         if (!requestedPrompt.isNullOrBlank() && !isGeneratingImage) {
             pendingChatImagePrompt = null
             pendingChatImageReferenceBase64 = null
-            generateChatImage(requestedPrompt, referenceImage)
+            pendingChatImageReferenceMimeType = "image/jpeg"
+            generateChatImage(requestedPrompt, referenceImage, referenceMimeType)
         }
     }
 
