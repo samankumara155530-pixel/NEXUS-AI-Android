@@ -71,6 +71,8 @@ private val InkBlue = Color(0xFF142746)
 
 private const val PREFS_NAME = "nexus_local_data"
 private const val KEY_CHAT = "chat_messages"
+private const val KEY_CHAT_IMAGE_PATHS = "chat_image_paths"
+private const val KEY_CHAT_IMAGE_ATTRIBUTIONS = "chat_image_attributions"
 private const val KEY_NOTES = "notes"
 private const val KEY_SCRIPTS = "saved_scripts"
 private const val KEY_MEMORIES = "nexus_smart_memories"
@@ -544,6 +546,44 @@ internal fun NexusApp(accessToken: String) {
                 )
             }
         )
+    }
+
+    // Image files are kept in app-private storage; only their paths and
+    // attribution are stored in the existing encrypted preferences.
+    val chatImagePaths = remember {
+        mutableStateListOf<String>().apply {
+            addAll(readStringList(context, KEY_CHAT_IMAGE_PATHS))
+        }
+    }
+    val chatImageAttributions = remember {
+        mutableStateListOf<String>().apply {
+            addAll(readStringList(context, KEY_CHAT_IMAGE_ATTRIBUTIONS))
+        }
+    }
+    val chatImageBitmaps = remember { mutableStateMapOf<Int, Bitmap>() }
+
+    LaunchedEffect(chatImagePaths.toList()) {
+        val restored = withContext(Dispatchers.IO) {
+            chatImagePaths.mapIndexedNotNull { index, path ->
+                if (path.isBlank()) null
+                else BitmapFactory.decodeFile(path)?.let { index to it }
+            }
+        }
+        chatImageBitmaps.clear()
+        restored.forEach { (index, bitmap) -> chatImageBitmaps[index] = bitmap }
+        val latestImageIndex = chatImagePaths.indexOfLast { it.isNotBlank() }
+        if (latestImageIndex >= 0) {
+            chatImageMessageIndex = latestImageIndex
+            chatImageMode = true
+            imageReferenceAttribution = chatImageAttributions.getOrNull(latestImageIndex).orEmpty()
+        }
+    }
+
+    LaunchedEffect(chatImagePaths.toList()) {
+        writeStringList(context, KEY_CHAT_IMAGE_PATHS, chatImagePaths.toList())
+    }
+    LaunchedEffect(chatImageAttributions.toList()) {
+        writeStringList(context, KEY_CHAT_IMAGE_ATTRIBUTIONS, chatImageAttributions.toList())
     }
 
     val chatState = rememberLazyListState()
@@ -1144,6 +1184,34 @@ internal fun NexusApp(accessToken: String) {
                     }
                 }
 
+                val imageIndex = chatImageMessageIndex
+                if (imageIndex < 0) throw IllegalStateException("Image message is not linked to chat history.")
+
+                val imagePath = withContext(Dispatchers.IO) {
+                    val directory = java.io.File(context.filesDir, "chat_images")
+                    if (!directory.exists() && !directory.mkdirs()) {
+                        throw IllegalStateException("Could not create private image storage.")
+                    }
+                    val target = java.io.File(directory, "chat_image_${imageIndex}_${System.currentTimeMillis()}.jpg")
+                    val temporary = java.io.File(directory, target.name + ".tmp")
+                    java.io.FileOutputStream(temporary).use { output ->
+                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) {
+                            throw IllegalStateException("Could not save generated image.")
+                        }
+                        output.fd.sync()
+                    }
+                    if (!temporary.renameTo(target)) {
+                        temporary.copyTo(target, overwrite = true)
+                        temporary.delete()
+                    }
+                    target.absolutePath
+                }
+
+                while (chatImagePaths.size <= imageIndex) chatImagePaths.add("")
+                while (chatImageAttributions.size <= imageIndex) chatImageAttributions.add("")
+                chatImagePaths[imageIndex] = imagePath
+                chatImageAttributions[imageIndex] = imageReferenceAttribution
+                chatImageBitmaps[imageIndex] = bitmap
                 generatedImage = bitmap
                 imageGenerationMessage = if (sinhala) "රූපය සාර්ථකව නිර්මාණය කළා." else "Image generated successfully."
             } catch (error: Exception) {
@@ -1534,7 +1602,7 @@ internal fun NexusApp(accessToken: String) {
                                                     )
                                                 }
 
-                                                generatedImage?.let { bitmap ->
+                                                (chatImageBitmaps[index] ?: generatedImage.takeIf { index == chatImageMessageIndex })?.let { bitmap ->
                                                     Image(
                                                         bitmap = bitmap.asImageBitmap(),
                                                         contentDescription = if (sinhala) "නිර්මාණය කළ රූපය" else "Generated image",
