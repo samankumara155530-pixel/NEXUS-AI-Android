@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.channels.Channel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -77,6 +78,14 @@ private const val KEY_NOTES = "notes"
 private const val KEY_SCRIPTS = "saved_scripts"
 private const val KEY_MEMORIES = "nexus_smart_memories"
 private const val KEY_ALIAS = "NEXUS_AI_ENCRYPTION_KEY"
+
+private data class ChatImageRequest(
+    val messageIndex: Int,
+    val prompt: String,
+    val referenceImageBase64: String?,
+    val referenceImageMimeType: String,
+    val attribution: String
+)
 
 private const val KEY_STABLE_DEVICE_ID = "stable_device_id"
 
@@ -506,18 +515,12 @@ internal fun NexusApp(accessToken: String) {
         mutableStateOf("")
     }
 
-    // Chat-triggered image generation state.
-    var chatImageMode by remember { mutableStateOf(false) }
-    var chatImageMessageIndex by remember { mutableIntStateOf(-1) }
-    var pendingChatImagePrompt by remember { mutableStateOf<String?>(null) }
-    var pendingChatImageReferenceBase64 by remember { mutableStateOf<String?>(null) }
-    var pendingChatImageReferenceMimeType by remember { mutableStateOf("image/jpeg") }
-    var imageReferenceAttribution by remember { mutableStateOf("") }
-    var isGeneratingImage by remember { mutableStateOf(false) }
-    var generatedImage by remember { mutableStateOf<Bitmap?>(null) }
-    var imageGenerationMessage by remember { mutableStateOf("") }
+    // Chat-triggered image generation settings and per-message request queue.
     var imageAspectRatio by remember { mutableStateOf("1:1") }
     var imageQuality by remember { mutableStateOf("standard") }
+    val imageRequestQueue = remember { Channel<ChatImageRequest>(Channel.UNLIMITED) }
+    val chatImageStatuses = remember { mutableStateMapOf<Int, String>() }
+    val hiddenChatImages = remember { mutableStateMapOf<Int, Boolean>() }
 
     var calendarEventTitle by remember {
         mutableStateOf("")
@@ -570,12 +573,9 @@ internal fun NexusApp(accessToken: String) {
             }
         }
         chatImageBitmaps.clear()
-        restored.forEach { (index, bitmap) -> chatImageBitmaps[index] = bitmap }
-        val latestImageIndex = chatImagePaths.indexOfLast { it.isNotBlank() }
-        if (latestImageIndex >= 0) {
-            chatImageMessageIndex = latestImageIndex
-            chatImageMode = true
-            imageReferenceAttribution = chatImageAttributions.getOrNull(latestImageIndex).orEmpty()
+        restored.forEach { (index, bitmap) ->
+            chatImageBitmaps[index] = bitmap
+            chatImageStatuses[index] = if (sinhala) "රූපය සාර්ථකව නිර්මාණය කළා." else "Image generated successfully."
         }
     }
 
@@ -1080,24 +1080,8 @@ internal fun NexusApp(accessToken: String) {
                 setOf(RegexOption.DOT_MATCHES_ALL)
             ).find(reply)
 
-            val visibleReply = if (imageAction != null) {
-                val requestedImagePrompt = imageAction.groupValues[1].trim()
-                if (requestedImagePrompt.isNotBlank()) {
-                    pendingChatImagePrompt = requestedImagePrompt
-                    pendingChatImageReferenceBase64 = receivedImageReferenceBase64
-                    pendingChatImageReferenceMimeType = receivedImageReferenceMimeType
-                    imageReferenceAttribution = receivedImageReferenceAttribution
-                    chatImageMode = true
-                    imageGenerationMessage = if (sinhala) {
-                        "Gemini ඔබගේ ඉල්ලීම අනුව රූපය සූදානම් කරමින්..."
-                    } else {
-                        "Gemini is preparing your image..."
-                    }
-                }
-                reply.replace(imageAction.value, "").trim()
-            } else {
-                reply
-            }
+            val requestedImagePrompt = imageAction?.groupValues?.get(1)?.trim().orEmpty()
+            val visibleReply = if (imageAction != null) reply.replace(imageAction.value, "").trim() else reply
 
             chatMessages = chatMessages + visibleReply.ifBlank {
                 if (imageAction != null) {
@@ -1106,28 +1090,29 @@ internal fun NexusApp(accessToken: String) {
                     reply
                 }
             }
-            if (imageAction != null && !pendingChatImagePrompt.isNullOrBlank()) {
-                chatImageMessageIndex = chatMessages.lastIndex
+            val imageMessageIndex = chatMessages.lastIndex
+            if (requestedImagePrompt.isNotBlank()) {
+                chatImageStatuses[imageMessageIndex] = if (sinhala) "රූපය සකස් කිරීමට පෝලිමේ..." else "Queued for image generation..."
+                imageRequestQueue.send(
+                    ChatImageRequest(
+                        messageIndex = imageMessageIndex,
+                        prompt = requestedImagePrompt,
+                        referenceImageBase64 = receivedImageReferenceBase64,
+                        referenceImageMimeType = receivedImageReferenceMimeType,
+                        attribution = receivedImageReferenceAttribution
+                    )
+                )
             }
             isSending = false
         }
     }
 
 
-    // CHAT IMAGE GENERATION — reuses the existing authenticated backend route.
-    fun generateChatImage(promptOverride: String, referenceImageBase64: String?, referenceImageMimeType: String) {
-        val cleanPrompt = promptOverride.trim()
-        if (cleanPrompt.isBlank() || isGeneratingImage) return
-        if (cleanPrompt.length > 1900) {
-            imageGenerationMessage = if (sinhala) "රූප විස්තරය ඉතා දිගුයි." else "Image prompt is too long."
-            return
-        }
-
-        isGeneratingImage = true
-        generatedImage = null
-        imageGenerationMessage = if (sinhala) "රූපය නිර්මාණය කරමින්..." else "Generating image..."
-
-        scope.launch {
+    // CHAT IMAGE GENERATION — process requests sequentially and bind each result to its own message.
+    LaunchedEffect(imageRequestQueue) {
+        for (request in imageRequestQueue) {
+            val messageIndex = request.messageIndex
+            chatImageStatuses[messageIndex] = if (sinhala) "රූපය නිර්මාණය කරමින්..." else "Generating image..."
             try {
                 val bitmap = withContext(Dispatchers.IO) {
                     val connection = URL("$BACKEND_BASE_URL/generate-image")
@@ -1150,12 +1135,12 @@ internal fun NexusApp(accessToken: String) {
                             else -> "Balanced clean image quality with clear subject and natural details."
                         }
                         val body = JSONObject()
-                            .put("prompt", cleanPrompt)
+                            .put("prompt", request.prompt)
                             .put("aspectRatio", imageAspectRatio)
                             .put("qualityGuidance", qualityGuidance)
-                        if (!referenceImageBase64.isNullOrBlank()) {
-                            body.put("referenceImageBase64", referenceImageBase64)
-                            body.put("referenceImageMimeType", referenceImageMimeType)
+                        if (!request.referenceImageBase64.isNullOrBlank()) {
+                            body.put("referenceImageBase64", request.referenceImageBase64)
+                            body.put("referenceImageMimeType", request.referenceImageMimeType)
                         }
 
                         connection.outputStream.use {
@@ -1184,15 +1169,12 @@ internal fun NexusApp(accessToken: String) {
                     }
                 }
 
-                val imageIndex = chatImageMessageIndex
-                if (imageIndex < 0) throw IllegalStateException("Image message is not linked to chat history.")
-
                 val imagePath = withContext(Dispatchers.IO) {
                     val directory = java.io.File(context.filesDir, "chat_images")
                     if (!directory.exists() && !directory.mkdirs()) {
                         throw IllegalStateException("Could not create private image storage.")
                     }
-                    val target = java.io.File(directory, "chat_image_${imageIndex}_${System.currentTimeMillis()}.jpg")
+                    val target = java.io.File(directory, "chat_image_${messageIndex}_${System.currentTimeMillis()}.jpg")
                     val temporary = java.io.File(directory, target.name + ".tmp")
                     java.io.FileOutputStream(temporary).use { output ->
                         if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) {
@@ -1207,34 +1189,19 @@ internal fun NexusApp(accessToken: String) {
                     target.absolutePath
                 }
 
-                while (chatImagePaths.size <= imageIndex) chatImagePaths.add("")
-                while (chatImageAttributions.size <= imageIndex) chatImageAttributions.add("")
-                chatImagePaths[imageIndex] = imagePath
-                chatImageAttributions[imageIndex] = imageReferenceAttribution
-                chatImageBitmaps[imageIndex] = bitmap
-                generatedImage = bitmap
-                imageGenerationMessage = if (sinhala) "රූපය සාර්ථකව නිර්මාණය කළා." else "Image generated successfully."
+                while (chatImagePaths.size <= messageIndex) chatImagePaths.add("")
+                while (chatImageAttributions.size <= messageIndex) chatImageAttributions.add("")
+                chatImagePaths[messageIndex] = imagePath
+                chatImageAttributions[messageIndex] = request.attribution
+                chatImageBitmaps[messageIndex] = bitmap
+                chatImageStatuses[messageIndex] = if (sinhala) "රූපය සාර්ථකව නිර්මාණය කළා." else "Image generated successfully."
             } catch (error: Exception) {
-                imageGenerationMessage = if (sinhala) {
+                chatImageStatuses[messageIndex] = if (sinhala) {
                     "රූපය නිර්මාණය කළ නොහැකි වුණා: ${error.localizedMessage ?: "නොදන්නා දෝෂයක්"}"
                 } else {
                     "Could not generate image: ${error.localizedMessage ?: "Unknown error"}"
                 }
-            } finally {
-                isGeneratingImage = false
             }
-        }
-    }
-
-    LaunchedEffect(pendingChatImagePrompt, isGeneratingImage) {
-        val requestedPrompt = pendingChatImagePrompt
-        val referenceImage = pendingChatImageReferenceBase64
-        val referenceMimeType = pendingChatImageReferenceMimeType
-        if (!requestedPrompt.isNullOrBlank() && !isGeneratingImage) {
-            pendingChatImagePrompt = null
-            pendingChatImageReferenceBase64 = null
-            pendingChatImageReferenceMimeType = "image/jpeg"
-            generateChatImage(requestedPrompt, referenceImage, referenceMimeType)
         }
     }
 
@@ -1576,33 +1543,15 @@ internal fun NexusApp(accessToken: String) {
                                                     InkBlue
                                             )
 
-                                            if (!isUser && index == chatImageMessageIndex && chatImageMode) {
+                                            if (!isUser && chatImageStatuses.containsKey(index) && hiddenChatImages[index] != true) {
                                                 Spacer(Modifier.height(10.dp))
 
-                                                if (isGeneratingImage) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                    ) {
-                                                        CircularProgressIndicator(
-                                                            modifier = Modifier.size(20.dp),
-                                                            strokeWidth = 2.dp
-                                                        )
-                                                        Text(
-                                                            if (sinhala) "ඔබගේ රූපය සකස් කරමින්..." else "Preparing your image...",
-                                                            color = if (dark) Color.White else InkBlue
-                                                        )
-                                                    }
-                                                }
+                                                Text(
+                                                    chatImageStatuses[index].orEmpty(),
+                                                    color = if (dark) Color.LightGray else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
 
-                                                if (imageGenerationMessage.isNotBlank()) {
-                                                    Text(
-                                                        imageGenerationMessage,
-                                                        color = if (dark) Color.LightGray else MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-
-                                                (chatImageBitmaps[index] ?: generatedImage.takeIf { index == chatImageMessageIndex })?.let { bitmap ->
+                                                chatImageBitmaps[index]?.let { bitmap ->
                                                     Image(
                                                         bitmap = bitmap.asImageBitmap(),
                                                         contentDescription = if (sinhala) "නිර්මාණය කළ රූපය" else "Generated image",
@@ -1614,22 +1563,15 @@ internal fun NexusApp(accessToken: String) {
                                                     )
                                                 }
 
-                                                if (imageReferenceAttribution.isNotBlank()) {
+                                                chatImageAttributions.getOrNull(index)?.takeIf { it.isNotBlank() }?.let { attribution ->
                                                     Text(
-                                                        "Reference: $imageReferenceAttribution",
+                                                        "Reference: $attribution",
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         style = MaterialTheme.typography.labelSmall
                                                     )
                                                 }
 
-                                                TextButton(
-                                                    onClick = {
-                                                        chatImageMode = false
-                                                        generatedImage = null
-                                                        imageGenerationMessage = ""
-                                                        imageReferenceAttribution = ""
-                                                    }
-                                                ) {
+                                                TextButton(onClick = { hiddenChatImages[index] = true }) {
                                                     Text(if (sinhala) "රූපය සඟවන්න" else "Hide image")
                                                 }
                                             }
