@@ -13,7 +13,7 @@ android {
         val configuredBackendUrl = providers.gradleProperty("nexusBackendBaseUrl").orNull?.trim()?.trimEnd('/')
         val backendBaseUrl = configuredBackendUrl?.takeIf { it.startsWith("https://") }
             ?: "https://nexus-ai-backend-six.vercel.app"
-        buildConfigField("String", "NEXUS_BACKEND_BASE_URL", "\\"$backendBaseUrl\\")
+        buildConfigField("String", "NEXUS_BACKEND_BASE_URL", "\"$backendBaseUrl\"")
 
         applicationId = "com.nexusai.app"
         minSdk = 26
