@@ -508,6 +508,8 @@ internal fun NexusApp(accessToken: String) {
     // Chat-triggered image generation state.
     var chatImageMode by remember { mutableStateOf(false) }
     var pendingChatImagePrompt by remember { mutableStateOf<String?>(null) }
+    var pendingChatImageReferenceBase64 by remember { mutableStateOf<String?>(null) }
+    var imageReferenceAttribution by remember { mutableStateOf("") }
     var isGeneratingImage by remember { mutableStateOf(false) }
     var generatedImage by remember { mutableStateOf<Bitmap?>(null) }
     var imageGenerationMessage by remember { mutableStateOf("") }
@@ -882,6 +884,8 @@ internal fun NexusApp(accessToken: String) {
 
         scope.launch {
 
+            var receivedImageReferenceBase64: String? = null
+            var receivedImageReferenceAttribution = ""
             val reply = withContext(Dispatchers.IO) {
 
                 var connection: HttpURLConnection? = null
@@ -977,6 +981,18 @@ internal fun NexusApp(accessToken: String) {
 
                             val json = JSONObject(response)
 
+                            val imageReference = json.optJSONObject("imageReference")
+                            val referenceBase64 = imageReference?.optString("imageBase64").orEmpty()
+                            if (referenceBase64.isNotBlank() && referenceBase64.length <= 3_000_000) {
+                                receivedImageReferenceBase64 = referenceBase64
+                                receivedImageReferenceAttribution = listOf(
+                                    imageReference.optString("title"),
+                                    imageReference.optString("license"),
+                                    imageReference.optString("artist"),
+                                    imageReference.optString("pageUrl")
+                                ).filter { it.isNotBlank() }.joinToString(" · ")
+                            }
+
                             val answer = json.optString(
                                 "reply",
                                 json.optString(
@@ -1025,6 +1041,8 @@ internal fun NexusApp(accessToken: String) {
                 val requestedImagePrompt = imageAction.groupValues[1].trim()
                 if (requestedImagePrompt.isNotBlank()) {
                     pendingChatImagePrompt = requestedImagePrompt
+                    pendingChatImageReferenceBase64 = receivedImageReferenceBase64
+                    imageReferenceAttribution = receivedImageReferenceAttribution
                     chatImageMode = true
                     imageGenerationMessage = if (sinhala) {
                         "Gemini ඔබගේ ඉල්ලීම අනුව රූපය සූදානම් කරමින්..."
@@ -1050,7 +1068,7 @@ internal fun NexusApp(accessToken: String) {
 
 
     // CHAT IMAGE GENERATION — reuses the existing authenticated backend route.
-    fun generateChatImage(promptOverride: String) {
+    fun generateChatImage(promptOverride: String, referenceImageBase64: String?) {
         val cleanPrompt = promptOverride.trim()
         if (cleanPrompt.isBlank() || isGeneratingImage) return
         if (cleanPrompt.length > 1900) {
@@ -1088,6 +1106,9 @@ internal fun NexusApp(accessToken: String) {
                             .put("prompt", cleanPrompt)
                             .put("aspectRatio", imageAspectRatio)
                             .put("qualityGuidance", qualityGuidance)
+                        if (!referenceImageBase64.isNullOrBlank()) {
+                            body.put("referenceImageBase64", referenceImageBase64)
+                        }
 
                         connection.outputStream.use {
                             it.write(body.toString().toByteArray(Charsets.UTF_8))
@@ -1131,9 +1152,11 @@ internal fun NexusApp(accessToken: String) {
 
     LaunchedEffect(pendingChatImagePrompt, isGeneratingImage) {
         val requestedPrompt = pendingChatImagePrompt
+        val referenceImage = pendingChatImageReferenceBase64
         if (!requestedPrompt.isNullOrBlank() && !isGeneratingImage) {
             pendingChatImagePrompt = null
-            generateChatImage(requestedPrompt)
+            pendingChatImageReferenceBase64 = null
+            generateChatImage(requestedPrompt, referenceImage)
         }
     }
 
@@ -1574,11 +1597,19 @@ internal fun NexusApp(accessToken: String) {
                                         )
                                     }
                                 }
+                                if (imageReferenceAttribution.isNotBlank()) {
+                                    Text(
+                                        "Reference: $imageReferenceAttribution",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
                                 TextButton(
                                     onClick = {
                                         chatImageMode = false
                                         generatedImage = null
                                         imageGenerationMessage = ""
+                                        imageReferenceAttribution = ""
                                     }
                                 ) {
                                     Text(if (sinhala) "රූපය සඟවන්න" else "Hide image")
