@@ -987,7 +987,7 @@ internal fun NexusApp(accessToken: String) {
                             val referenceBase64 = imageReference?.optString("imageBase64").orEmpty()
                             if (referenceBase64.isNotBlank() && referenceBase64.length <= 3_000_000) {
                                 receivedImageReferenceBase64 = referenceBase64
-                                receivedImageReferenceMimeType = imageReference.optString("mimeType").ifBlank { "image/jpeg" }
+                                receivedImageReferenceMimeType = imageReference?.optString("mimeType").orEmpty().ifBlank { "image/jpeg" }
                                 receivedImageReferenceAttribution = listOf(
                                     imageReference?.optString("title").orEmpty(),
                                     imageReference?.optString("license").orEmpty(),
