@@ -4,6 +4,7 @@ package com.nexusai.app
 import android.Manifest
 import android.content.*
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.provider.MediaStore
@@ -17,6 +18,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -36,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -48,6 +52,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -67,10 +72,25 @@ private val InkBlue = Color(0xFF142746)
 
 private const val PREFS_NAME = "nexus_local_data"
 private const val KEY_CHAT = "chat_messages"
+private const val KEY_CHAT_HISTORY = "chat_conversations_v1"
 private const val KEY_NOTES = "notes"
 private const val KEY_SCRIPTS = "saved_scripts"
 private const val KEY_MEMORIES = "nexus_smart_memories"
 private const val KEY_ALIAS = "NEXUS_AI_ENCRYPTION_KEY"
+
+private const val CHAT_IMAGE_FILE_MARKER = "NEXUS_IMAGE_FILE:"
+
+private fun saveGeneratedChatImage(context: Context, base64: String): String {
+    val bytes = Base64.decode(base64, Base64.DEFAULT)
+    require(bytes.isNotEmpty() && bytes.size <= 6_000_000) { "Invalid generated image" }
+    val directory = File(context.filesDir, "generated_chat_images")
+    if (!directory.exists() && !directory.mkdirs()) {
+        throw IllegalStateException("Could not save generated image")
+    }
+    val file = File(directory, "nexus_image_${System.currentTimeMillis()}.jpg")
+    file.writeBytes(bytes)
+    return file.absolutePath
+}
 
 private const val KEY_STABLE_DEVICE_ID = "stable_device_id"
 
@@ -89,7 +109,7 @@ private fun getStableDeviceId(context: Context): String {
 
 
 private const val BACKEND_URL =
-    "https://nexus-ai-backend-six.vercel.app/chat"
+    "${BuildConfig.NEXUS_BACKEND_BASE_URL}/chat"
 
 // MAIN ACTIVITY
 
@@ -271,6 +291,112 @@ private fun writeStringList(
 }
 
 // NAVIGATION
+
+private data class ChatConversation(
+    val id: String,
+    val title: String,
+    val messages: List<String>,
+    val updatedAt: Long
+)
+
+private fun createChatTitle(messages: List<String>): String {
+    val firstUserMessage = messages.firstOrNull {
+        it.startsWith("ඔබ: ") || it.startsWith("You: ")
+    }?.removePrefix("ඔබ: ")?.removePrefix("You: ")?.trim().orEmpty()
+
+    if (firstUserMessage.isBlank()) return "නව සංවාදය"
+
+    return if (firstUserMessage.length > 42) {
+        firstUserMessage.take(42).trimEnd() + "…"
+    } else {
+        firstUserMessage
+    }
+}
+
+private fun loadChatConversations(context: Context): List<ChatConversation> {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val encryptedHistory = prefs.getString(KEY_CHAT_HISTORY, null)
+
+    if (!encryptedHistory.isNullOrBlank()) {
+        try {
+            val array = JSONArray(decryptData(encryptedHistory))
+            val conversations = mutableListOf<ChatConversation>()
+
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val messagesArray = item.optJSONArray("messages") ?: JSONArray()
+                val messages = List(messagesArray.length()) {
+                    messagesArray.optString(it)
+                }
+
+                if (messages.isNotEmpty()) {
+                    conversations.add(
+                        ChatConversation(
+                            id = item.optString("id").ifBlank {
+                                java.util.UUID.randomUUID().toString()
+                            },
+                            title = item.optString("title").ifBlank {
+                                createChatTitle(messages)
+                            },
+                            messages = messages,
+                            updatedAt = item.optLong("updatedAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+
+            if (conversations.isNotEmpty()) {
+                return conversations.sortedByDescending { it.updatedAt }
+            }
+        } catch (_: Exception) {
+            // Fall back to the previous single-chat storage without deleting it.
+        }
+    }
+
+    // One-time migration: preserve the existing conversation as the first history item.
+    val oldMessages = readStringList(context, KEY_CHAT).ifEmpty {
+        listOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙")
+    }
+
+    return listOf(
+        ChatConversation(
+            id = java.util.UUID.randomUUID().toString(),
+            title = createChatTitle(oldMessages),
+            messages = oldMessages,
+            updatedAt = System.currentTimeMillis()
+        )
+    )
+}
+
+private fun saveChatConversations(
+    context: Context,
+    conversations: List<ChatConversation>
+) {
+    try {
+        val array = JSONArray()
+
+        conversations.forEach { conversation ->
+            val messages = JSONArray()
+            conversation.messages.forEach { messages.put(it) }
+
+            array.put(
+                JSONObject()
+                    .put("id", conversation.id)
+                    .put("title", conversation.title)
+                    .put("updatedAt", conversation.updatedAt)
+                    .put("messages", messages)
+            )
+        }
+
+        val encrypted = encryptData(array.toString())
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CHAT_HISTORY, encrypted)
+            .apply()
+    } catch (_: Exception) {
+        // Keep the last successfully saved encrypted conversation history.
+    }
+}
 
 private enum class Tab {
     CHAT,
@@ -519,33 +645,48 @@ internal fun NexusApp(accessToken: String) {
         mutableStateOf(false)
     }
 
+    var chatHistory by remember {
+        mutableStateOf(loadChatConversations(context))
+    }
+
+    var currentChatId by remember {
+        mutableStateOf(chatHistory.first().id)
+    }
+
     var chatMessages by remember {
-        mutableStateOf(
-            readStringList(context, KEY_CHAT).ifEmpty {
-                listOf(
-                    "NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙"
-                )
-            }
-        )
+        mutableStateOf(chatHistory.first().messages)
+    }
+
+    var showChatHistory by remember {
+        mutableStateOf(false)
     }
 
     val chatState = rememberLazyListState()
 
-    // SAVE CHAT
+    // SAVE THE ACTIVE CHAT AND THE ENCRYPTED CHAT HISTORY
 
-    LaunchedEffect(chatMessages) {
-
-        writeStringList(
-            context,
-            KEY_CHAT,
-            chatMessages
+    LaunchedEffect(chatMessages, currentChatId) {
+        val activeConversation = ChatConversation(
+            id = currentChatId,
+            title = createChatTitle(chatMessages),
+            messages = chatMessages,
+            updatedAt = System.currentTimeMillis()
         )
 
+        chatHistory = (
+            chatHistory.filterNot { it.id == currentChatId } + activeConversation
+        ).sortedByDescending { it.updatedAt }
+
+        // Keep the legacy active-chat key for backward compatibility.
+        writeStringList(context, KEY_CHAT, chatMessages)
+
         if (chatMessages.isNotEmpty()) {
-            chatState.animateScrollToItem(
-                chatMessages.lastIndex
-            )
+            chatState.animateScrollToItem(chatMessages.lastIndex)
         }
+    }
+
+    LaunchedEffect(chatHistory) {
+        saveChatConversations(context, chatHistory)
     }
 
     LaunchedEffect(notes.toList()) {
@@ -690,7 +831,7 @@ internal fun NexusApp(accessToken: String) {
         payload: JSONObject
     ): JSONObject = withContext(Dispatchers.IO) {
         val connection = (
-            URL("https://nexus-ai-backend-six.vercel.app/$route")
+            URL("${BuildConfig.NEXUS_BACKEND_BASE_URL}/$route")
                 .openConnection() as HttpURLConnection
         )
         try {
@@ -718,7 +859,7 @@ internal fun NexusApp(accessToken: String) {
 
     suspend fun deviceApiGet(route: String): JSONObject = withContext(Dispatchers.IO) {
         val connection = (
-            URL("https://nexus-ai-backend-six.vercel.app/$route")
+            URL("${BuildConfig.NEXUS_BACKEND_BASE_URL}/$route")
                 .openConnection() as HttpURLConnection
         )
         try {
@@ -842,6 +983,35 @@ internal fun NexusApp(accessToken: String) {
         }
 
         pendingMemories.remove(text)
+    }
+
+    // NEW CHAT AND CHAT HISTORY
+
+    fun startNewChat() {
+        if (isSending) return
+
+        val newConversation = ChatConversation(
+            id = java.util.UUID.randomUUID().toString(),
+            title = "නව සංවාදය",
+            messages = listOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙"),
+            updatedAt = System.currentTimeMillis()
+        )
+
+        chatHistory = chatHistory + newConversation
+        currentChatId = newConversation.id
+        chatMessages = newConversation.messages
+        prompt = ""
+        showChatHistory = false
+    }
+
+    fun openChatConversation(conversation: ChatConversation) {
+        if (isSending) return
+
+        currentChatId = conversation.id
+        chatMessages = conversation.messages
+        prompt = ""
+        showChatHistory = false
+        tab = Tab.CHAT
     }
 
     // SEND CHAT
@@ -970,9 +1140,19 @@ internal fun NexusApp(accessToken: String) {
                                     ""
                                 )
                             )
+                            val imageBase64 = json.optString("imageBase64")
+                            val imageMarker = if (
+                                json.optBoolean("imageGeneration") &&
+                                imageBase64.isNotBlank()
+                            ) {
+                                val imagePath = saveGeneratedChatImage(context, imageBase64)
+                                "\n" + CHAT_IMAGE_FILE_MARKER + imagePath
+                            } else {
+                                ""
+                            }
 
                             if (answer.isNotBlank()) {
-                                answer
+                                answer + imageMarker
                             } else {
                                 response.ifBlank {
                                     "AI වෙතින් හිස් පිළිතුරක් ලැබුණි."
@@ -1179,6 +1359,71 @@ internal fun NexusApp(accessToken: String) {
 
         ) { padding ->
 
+            if (showChatHistory) {
+                AlertDialog(
+                    onDismissRequest = { showChatHistory = false },
+                    title = {
+                        Text(if (sinhala) "චැට් ඉතිහාසය" else "Chat History")
+                    },
+                    text = {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 420.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            chatHistory
+                                .sortedByDescending { it.updatedAt }
+                                .forEach { conversation ->
+                                    TextButton(
+                                        onClick = {
+                                            openChatConversation(conversation)
+                                        },
+                                        enabled = !isSending,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                conversation.title,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1
+                                            )
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                conversation.messages.lastOrNull().orEmpty()
+                                                    .take(76),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 2
+                                            )
+                                            Text(
+                                                if (sinhala) {
+                                                    "${conversation.messages.size} පණිවිඩ"
+                                                } else {
+                                                    "${conversation.messages.size} messages"
+                                                },
+                                                color = NexusCyan,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    }
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showChatHistory = false }) {
+                            Text(if (sinhala) "වසන්න" else "Close")
+                        }
+                    }
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1288,6 +1533,31 @@ internal fun NexusApp(accessToken: String) {
                             }
                         }
 
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { showChatHistory = true },
+                                enabled = !isSending,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.History, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (sinhala) "පැරණි චැට්" else "History")
+                            }
+
+                            Button(
+                                onClick = { startNewChat() },
+                                enabled = !isSending,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (sinhala) "අලුත් චැට්" else "New Chat")
+                            }
+                        }
+
                         Spacer(Modifier.height(12.dp))
 
                         LazyColumn(
@@ -1337,13 +1607,40 @@ internal fun NexusApp(accessToken: String) {
                                             Modifier.padding(14.dp)
                                         ) {
 
-                                            Text(
-                                                message,
-                                                color = if (isUser || dark)
-                                                    Color.White
-                                                else
-                                                    InkBlue
-                                            )
+                                            val imagePath = message
+                                                .substringAfter(CHAT_IMAGE_FILE_MARKER, "")
+                                                .substringBefore("\n")
+                                                .trim()
+                                            val visibleMessage = message
+                                                .substringBefore(CHAT_IMAGE_FILE_MARKER)
+                                                .trim()
+                                            val generatedBitmap = remember(imagePath) {
+                                                if (imagePath.isNotBlank() && File(imagePath).exists()) {
+                                                    BitmapFactory.decodeFile(imagePath)?.asImageBitmap()
+                                                } else null
+                                            }
+
+                                            if (visibleMessage.isNotBlank()) {
+                                                Text(
+                                                    visibleMessage,
+                                                    color = if (isUser || dark)
+                                                        Color.White
+                                                    else
+                                                        InkBlue
+                                                )
+                                            }
+                                            if (generatedBitmap != null) {
+                                                Spacer(Modifier.height(10.dp))
+                                                Image(
+                                                    bitmap = generatedBitmap,
+                                                    contentDescription = if (sinhala) "NEXO විසින් නිර්මාණය කළ රූපය" else "Image generated by NEXO",
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(max = 420.dp)
+                                                        .clip(RoundedCornerShape(12.dp)),
+                                                    contentScale = ContentScale.Fit
+                                                )
+                                            }
 
                                             Row(
                                                 Modifier.fillMaxWidth(),
