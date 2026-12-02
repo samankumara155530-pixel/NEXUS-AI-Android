@@ -90,7 +90,7 @@ private fun getStableDeviceId(context: Context): String {
 
 
 private const val BACKEND_URL =
-    "https://nexus-ai-backend-six.vercel.app/chat"
+    "${BuildConfig.NEXUS_BACKEND_BASE_URL}/chat"
 
 // MAIN ACTIVITY
 
@@ -812,7 +812,7 @@ internal fun NexusApp(accessToken: String) {
         payload: JSONObject
     ): JSONObject = withContext(Dispatchers.IO) {
         val connection = (
-            URL("https://nexus-ai-backend-six.vercel.app/$route")
+            URL("${BuildConfig.NEXUS_BACKEND_BASE_URL}/$route")
                 .openConnection() as HttpURLConnection
         )
         try {
@@ -840,7 +840,7 @@ internal fun NexusApp(accessToken: String) {
 
     suspend fun deviceApiGet(route: String): JSONObject = withContext(Dispatchers.IO) {
         val connection = (
-            URL("https://nexus-ai-backend-six.vercel.app/$route")
+            URL("${BuildConfig.NEXUS_BACKEND_BASE_URL}/$route")
                 .openConnection() as HttpURLConnection
         )
         try {
