@@ -1,6 +1,7 @@
 package com.nexusai.app
 
 import android.content.Context
+import android.util.Base64
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -48,6 +49,7 @@ internal data class NexusAuthResult(
 )
 
 internal object NexusAuthManager {
+    private val refreshLock = Any()
     private fun preferences(context: Context) =
         context.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE)
 
@@ -94,6 +96,7 @@ internal object NexusAuthManager {
                 val message = json.optString("error_description")
                     .ifBlank { json.optString("msg") }
                     .ifBlank { json.optString("message") }
+                    .ifBlank { json.optString("error") }
                     .ifBlank { "Authentication failed (HTTP $status)." }
                 throw IllegalStateException(message)
             }
@@ -126,20 +129,81 @@ internal object NexusAuthManager {
     fun restoreSession(context: Context): String? {
         val refresh = storedRefreshToken(context) ?: return null
         return try {
-            refreshWithToken(context, refresh)
-        } catch (_: Exception) {
-            // Keep the encrypted refresh token during temporary network failures.
+            synchronized(refreshLock) {
+                refreshWithToken(context, storedRefreshToken(context) ?: refresh)
+            }
+        } catch (error: Exception) {
+            if (isInvalidRefreshTokenError(error)) clearSession(context)
+            // Do not erase a valid refresh token for temporary network failures.
             null
         }
     }
 
-    fun refreshAccessToken(context: Context, fallback: String): String {
-        val refresh = storedRefreshToken(context) ?: return fallback
-        return try {
-            refreshWithToken(context, refresh)
-        } catch (_: Exception) {
-            fallback
+    /**
+     * Refreshes the session before a backend request. The previous implementation
+     * silently returned an expired fallback token when refresh failed, causing
+     * repeated AUTHENTICATION_FAILED responses from the backend.
+     *
+     * A still-valid fallback is only used for transient refresh/network errors.
+     * Invalid or revoked refresh tokens are cleared so the app can recover by
+     * signing in again instead of repeatedly sending a stale bearer token.
+     */
+    fun refreshAccessToken(context: Context, fallback: String): String =
+        synchronized(refreshLock) {
+            val refresh = storedRefreshToken(context)
+            if (refresh == null) {
+                if (isAccessTokenUsable(fallback)) return@synchronized fallback
+                throw IllegalStateException(
+                    "ඔබගේ පිවිසුම් සැසිය කල් ඉකුත් වී ඇත. නැවත පිවිසෙන්න."
+                )
+            }
+
+            try {
+                refreshWithToken(context, refresh)
+            } catch (error: Exception) {
+                if (isInvalidRefreshTokenError(error)) {
+                    clearSession(context)
+                    throw IllegalStateException(
+                        "ඔබගේ පිවිසුම් සැසිය අවලංගු වී ඇත. නැවත පිවිසෙන්න.",
+                        error
+                    )
+                }
+
+                if (isAccessTokenUsable(fallback)) return@synchronized fallback
+
+                throw IllegalStateException(
+                    "පිවිසුම් සැසිය අලුත් කළ නොහැකි විය. අන්තර්ජාල සම්බන්ධතාව පරීක්ෂා කර නැවත උත්සාහ කරන්න.",
+                    error
+                )
+            }
         }
+
+    private fun isAccessTokenUsable(token: String): Boolean {
+        return try {
+            val parts = token.split(".")
+            if (parts.size < 2) return false
+            val payloadBytes = Base64.decode(
+                parts[1],
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+            )
+            val payload = JSONObject(String(payloadBytes, Charsets.UTF_8))
+            val expiresAt = payload.optLong("exp", 0L)
+            expiresAt > System.currentTimeMillis() / 1000L + 30L
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isInvalidRefreshTokenError(error: Exception): Boolean {
+        val message = (error.message ?: "").lowercase()
+        return listOf(
+            "invalid refresh token",
+            "refresh_token_not_found",
+            "invalid_grant",
+            "refresh token expired",
+            "refresh token revoked",
+            "refresh token is invalid"
+        ).any(message::contains)
     }
 
     private fun refreshWithToken(context: Context, refresh: String): String {
