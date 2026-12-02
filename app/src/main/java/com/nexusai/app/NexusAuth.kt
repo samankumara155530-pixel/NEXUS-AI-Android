@@ -203,7 +203,7 @@ internal object NexusAuthManager {
             "refresh token expired",
             "refresh token revoked",
             "refresh token is invalid"
-        ).any(message::contains)
+        ).any { message.contains(it) }
     }
 
     private fun refreshWithToken(context: Context, refresh: String): String {
