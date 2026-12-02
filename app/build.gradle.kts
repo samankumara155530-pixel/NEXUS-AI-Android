@@ -38,7 +38,13 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            // Debug APKs use the Preview backend for testing.
+            buildConfigField("String", "NEXUS_BACKEND_BASE_URL", "\"https://nexus-ai-backend-cbexlo9ka-ncgpt.vercel.app\"")
+        }
         getByName("release") {
+            // Keep the existing Production backend for release builds.
+            buildConfigField("String", "NEXUS_BACKEND_BASE_URL", "\"https://nexus-ai-backend-six.vercel.app\"")
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
@@ -51,6 +57,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
