@@ -1146,7 +1146,7 @@ internal fun NexusApp(accessToken: String) {
                                 imageBase64.isNotBlank()
                             ) {
                                 val imagePath = saveGeneratedChatImage(context, imageBase64)
-                                "\\n" + CHAT_IMAGE_FILE_MARKER + imagePath
+                                "\n" + CHAT_IMAGE_FILE_MARKER + imagePath
                             } else {
                                 ""
                             }
@@ -1609,7 +1609,7 @@ internal fun NexusApp(accessToken: String) {
 
                                             val imagePath = message
                                                 .substringAfter(CHAT_IMAGE_FILE_MARKER, "")
-                                                .substringBefore("\\n")
+                                                .substringBefore("\n")
                                                 .trim()
                                             val visibleMessage = message
                                                 .substringBefore(CHAT_IMAGE_FILE_MARKER)
