@@ -1,6 +1,16 @@
 name: Android Chat Image Preview APK
 
 on:
+  push:
+    branches:
+      - fix/preview-supabase-session-refresh
+    paths:
+      - "app/**"
+      - "*.gradle.kts"
+      - "app/build.gradle.kts"
+      - "gradle/**"
+      - "gradle.properties"
+      - ".github/workflows/android-image-chat-check.yml"
   pull_request:
     branches:
       - main
