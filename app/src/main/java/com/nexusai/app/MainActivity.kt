@@ -4,6 +4,7 @@ package com.nexusai.app
 import android.Manifest
 import android.content.*
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.provider.MediaStore
@@ -17,6 +18,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -36,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -48,6 +52,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -72,6 +77,20 @@ private const val KEY_NOTES = "notes"
 private const val KEY_SCRIPTS = "saved_scripts"
 private const val KEY_MEMORIES = "nexus_smart_memories"
 private const val KEY_ALIAS = "NEXUS_AI_ENCRYPTION_KEY"
+
+private const val CHAT_IMAGE_FILE_MARKER = "NEXUS_IMAGE_FILE:"
+
+private fun saveGeneratedChatImage(context: Context, base64: String): String {
+    val bytes = Base64.decode(base64, Base64.DEFAULT)
+    require(bytes.isNotEmpty() && bytes.size <= 6_000_000) { "Invalid generated image" }
+    val directory = File(context.filesDir, "generated_chat_images")
+    if (!directory.exists() && !directory.mkdirs()) {
+        throw IllegalStateException("Could not save generated image")
+    }
+    val file = File(directory, "nexus_image_${System.currentTimeMillis()}.jpg")
+    file.writeBytes(bytes)
+    return file.absolutePath
+}
 
 private const val KEY_STABLE_DEVICE_ID = "stable_device_id"
 
@@ -1121,9 +1140,19 @@ internal fun NexusApp(accessToken: String) {
                                     ""
                                 )
                             )
+                            val imageBase64 = json.optString("imageBase64")
+                            val imageMarker = if (
+                                json.optBoolean("imageGeneration") &&
+                                imageBase64.isNotBlank()
+                            ) {
+                                val imagePath = saveGeneratedChatImage(context, imageBase64)
+                                "\\n" + CHAT_IMAGE_FILE_MARKER + imagePath
+                            } else {
+                                ""
+                            }
 
                             if (answer.isNotBlank()) {
-                                answer
+                                answer + imageMarker
                             } else {
                                 response.ifBlank {
                                     "AI වෙතින් හිස් පිළිතුරක් ලැබුණි."
@@ -1578,13 +1607,40 @@ internal fun NexusApp(accessToken: String) {
                                             Modifier.padding(14.dp)
                                         ) {
 
-                                            Text(
-                                                message,
-                                                color = if (isUser || dark)
-                                                    Color.White
-                                                else
-                                                    InkBlue
-                                            )
+                                            val imagePath = message
+                                                .substringAfter(CHAT_IMAGE_FILE_MARKER, "")
+                                                .substringBefore("\\n")
+                                                .trim()
+                                            val visibleMessage = message
+                                                .substringBefore(CHAT_IMAGE_FILE_MARKER)
+                                                .trim()
+                                            val generatedBitmap = remember(imagePath) {
+                                                if (imagePath.isNotBlank() && File(imagePath).exists()) {
+                                                    BitmapFactory.decodeFile(imagePath)?.asImageBitmap()
+                                                } else null
+                                            }
+
+                                            if (visibleMessage.isNotBlank()) {
+                                                Text(
+                                                    visibleMessage,
+                                                    color = if (isUser || dark)
+                                                        Color.White
+                                                    else
+                                                        InkBlue
+                                                )
+                                            }
+                                            if (generatedBitmap != null) {
+                                                Spacer(Modifier.height(10.dp))
+                                                Image(
+                                                    bitmap = generatedBitmap,
+                                                    contentDescription = if (sinhala) "NEXO විසින් නිර්මාණය කළ රූපය" else "Image generated by NEXO",
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(max = 420.dp)
+                                                        .clip(RoundedCornerShape(12.dp)),
+                                                    contentScale = ContentScale.Fit
+                                                )
+                                            }
 
                                             Row(
                                                 Modifier.fillMaxWidth(),
