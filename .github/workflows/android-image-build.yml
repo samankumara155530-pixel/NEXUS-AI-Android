@@ -81,18 +81,24 @@ jobs:
           echo "NEXUS_KEY_PASSWORD=$NEXUS_KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Build signed release APK
-        run: gradle --no-daemon :app:assembleRelease
+        env:
+          # PR #34 is a Preview-only test build. Other builds use Production.
+          NEXUS_BACKEND_BASE_URL: ${{ github.event.pull_request.number == 34 && 'https://nexus-preview-bridge-ncgpt.vercel.app/api' || 'https://nexus-ai-backend-six.vercel.app' }}
+          NEXUS_VERSION_NAME: ${{ github.event.pull_request.number == 34 && '1.5.3-preview' || '1.5.3' }}
+        run: |
+          echo "Release backend: $NEXUS_BACKEND_BASE_URL"
+          gradle --no-daemon :app:assembleRelease
 
       - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-AI-1.5.0-signed-release
+          name: NEXUS-AI-${{ github.event.pull_request.number == 34 && '1.5.3-preview-signed-release' || '1.5.3-signed-release' }}
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-AI-1.5.0-debug
+          name: NEXUS-AI-1.5.3-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
