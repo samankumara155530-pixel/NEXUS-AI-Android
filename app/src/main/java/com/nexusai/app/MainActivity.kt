@@ -787,28 +787,62 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
     }
 
     val galleryLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) {
+        ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
             scope.launch {
                 try {
-                    val loaded = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-                    } ?: throw IllegalStateException("Could not read selected image.")
-                    val scale = minOf(500f / loaded.width, 500f / loaded.height, 1f)
-                    val resized = if (scale < 1f) Bitmap.createScaledBitmap(
-                        loaded, (loaded.width * scale).toInt().coerceAtLeast(1),
-                        (loaded.height * scale).toInt().coerceAtLeast(1), true
-                    ) else loaded
+                    val selectedBitmaps = withContext(Dispatchers.IO) {
+                        uris.take(6).mapNotNull { uri ->
+                            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                        }.map { loaded ->
+                            val scale = minOf(480f / loaded.width, 480f / loaded.height, 1f)
+                            if (scale < 1f) Bitmap.createScaledBitmap(
+                                loaded, (loaded.width * scale).toInt().coerceAtLeast(1),
+                                (loaded.height * scale).toInt().coerceAtLeast(1), true
+                            ) else loaded
+                        }
+                    }
+                    if (selectedBitmaps.isEmpty()) throw IllegalStateException("Could not read selected images.")
+                    // FLUX image-to-image accepts one input image. Build a contact sheet
+                    // so the model can use up to six uploaded images as visual references.
+                    val tileSize = 500
+                    val gutter = 20
+                    val columns = if (selectedBitmaps.size == 1) 1 else 2
+                    val rows = (selectedBitmaps.size + columns - 1) / columns
+                    val sheet = Bitmap.createBitmap(
+                        columns * tileSize, rows * tileSize, Bitmap.Config.ARGB_8888
+                    )
+                    val canvas = android.graphics.Canvas(sheet)
+                    canvas.drawColor(android.graphics.Color.BLACK)
+                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+                    selectedBitmaps.forEachIndexed { index, bitmap ->
+                        val col = index % columns
+                        val row = index / columns
+                        val areaLeft = col * tileSize + gutter / 2
+                        val areaTop = row * tileSize + gutter / 2
+                        val areaSize = tileSize - gutter
+                        val scale = minOf(areaSize.toFloat() / bitmap.width, areaSize.toFloat() / bitmap.height)
+                        val drawWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
+                        val drawHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
+                        val left = areaLeft + (areaSize - drawWidth) / 2
+                        val top = areaTop + (areaSize - drawHeight) / 2
+                        canvas.drawBitmap(bitmap, null, android.graphics.Rect(left, top, left + drawWidth, top + drawHeight), paint)
+                    }
                     val encoded = java.io.ByteArrayOutputStream().use { output ->
-                        resized.compress(Bitmap.CompressFormat.JPEG, 88, output)
+                        sheet.compress(Bitmap.CompressFormat.JPEG, 82, output)
                         Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
                     }
+                    if (encoded.length > 2_900_000) throw IllegalStateException("Selected images are too large. Please choose fewer or smaller images.")
                     referenceImageBase64 = encoded
-                    referenceImagePreview = resized
-                    imageGenerationMessage = if (sinhala) "Reference රූපය සූදානම්." else "Reference image ready."
+                    referenceImagePreview = sheet
+                    imageGenerationMessage = if (sinhala) {
+                        "${selectedBitmaps.size} Reference රූප සූදානම් (උපරිම 6)."
+                    } else {
+                        "${selectedBitmaps.size} reference images ready (up to 6)."
+                    }
                 } catch (e: Exception) {
-                    imageGenerationMessage = if (sinhala) "රූපය කියවිය නොහැක: ${e.localizedMessage}" else "Could not read image: ${e.localizedMessage}"
+                    imageGenerationMessage = if (sinhala) "රූප කියවිය නොහැක: ${e.localizedMessage}" else "Could not read images: ${e.localizedMessage}"
                 }
             }
         }
@@ -1886,7 +1920,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                                 ) {
                                     Icon(Icons.Default.PhotoLibrary, null)
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (sinhala) "රූපයක් එක් කරන්න" else "Attach image")
+                                    Text(if (sinhala) "Reference රූප කිහිපයක්" else "Attach reference images (up to 6)")
                                 }
                                 referenceImagePreview?.let { preview ->
                                     Image(
@@ -2146,7 +2180,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                                 ) {
                                     Icon(Icons.Default.PhotoLibrary, null)
                                     Spacer(Modifier.width(8.dp))
-                                    Text(if (sinhala) "Reference රූපයක් Upload කරන්න" else "Upload reference image")
+                                    Text(if (sinhala) "Reference රූප 6ක් දක්වා Upload කරන්න" else "Upload up to 6 reference images")
                                 }
                                 referenceImagePreview?.let { preview ->
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2157,7 +2191,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                                             contentScale = androidx.compose.ui.layout.ContentScale.Crop
                                         )
                                         Spacer(Modifier.width(10.dp))
-                                        Text(if (sinhala) "මෙම රූපය පදනම් කරගෙන නිර්මාණය කරයි" else "This image will guide the generation", modifier = Modifier.weight(1f))
+                                        Text(if (sinhala) "තෝරාගත් Reference රූප සියල්ල එකට භාවිතා කරයි" else "All selected reference images will guide generation", modifier = Modifier.weight(1f))
                                         IconButton(onClick = {
                                             referenceImageBase64 = null
                                             referenceImagePreview = null
