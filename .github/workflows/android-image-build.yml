@@ -45,6 +45,10 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Configure Preview backend for Preview integration PR
+        if: github.event_name == 'pull_request' && github.base_ref == 'preview/integration-2026-12-02'
+        run: echo "NEXUS_BACKEND_BASE_URL=https://nexus-preview-bridge-re6kucdwp-ncgpt.vercel.app/api" >> "$GITHUB_ENV"
+
       - name: Restore persistent debug signing key
         env:
           NEXUS_DEBUG_KEYSTORE_BASE64: ${{ secrets.NEXUS_DEBUG_KEYSTORE_BASE64 }}
@@ -59,7 +63,7 @@ jobs:
           keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
 
       - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon -PNEXUS_BACKEND_BASE_URL="${NEXUS_BACKEND_BASE_URL:-https://nexus-ai-backend-six.vercel.app}" :app:assembleDebug
 
       - name: Restore permanent NEXUS release signing key
         env:
@@ -81,18 +85,18 @@ jobs:
           echo "NEXUS_KEY_PASSWORD=$NEXUS_KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Build signed release APK
-        run: gradle --no-daemon :app:assembleRelease
+        run: gradle --no-daemon -PNEXUS_BACKEND_BASE_URL="${NEXUS_BACKEND_BASE_URL:-https://nexus-ai-backend-six.vercel.app}" :app:assembleRelease
 
       - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-AI-1.5.0-signed-release
+          name: NEXUS-AI-1.5.0-${{ github.event_name == 'pull_request' && github.base_ref == 'preview/integration-2026-12-02' && 'preview-signed-release' || 'signed-release' }}
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-AI-1.5.0-debug
+          name: NEXUS-AI-1.5.0-${{ github.event_name == 'pull_request' && github.base_ref == 'preview/integration-2026-12-02' && 'preview-debug' || 'debug' }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
