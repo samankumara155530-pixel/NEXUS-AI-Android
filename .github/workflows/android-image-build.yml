@@ -10,6 +10,7 @@ on:
       - main
       - fix/mainactivity-image-history-merge
       - preview/integration-2026-12-02
+      - preview/auth-fix-update-2026-12-03
     paths:
       - "app/**"
       - "*.gradle.kts"
@@ -47,6 +48,9 @@ jobs:
 
       - name: Configure Preview backend for Preview integration PR
         if: github.event_name == 'pull_request' && github.base_ref == 'preview/integration-2026-12-02'
+        run: echo "NEXUS_BACKEND_BASE_URL=https://nexus-preview-bridge-e9d90qp42-ncgpt.vercel.app/api" >> "$GITHUB_ENV"
+      - name: Configure Preview backend for Auth-fix Preview PR
+        if: github.event_name == 'pull_request' && github.base_ref == 'preview/auth-fix-update-2026-12-03'
         run: echo "NEXUS_BACKEND_BASE_URL=https://nexus-preview-bridge-e9d90qp42-ncgpt.vercel.app/api" >> "$GITHUB_ENV"
 
       - name: Restore persistent debug signing key
