@@ -5,6 +5,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val backendBaseUrl = (project.findProperty("NEXUS_BACKEND_BASE_URL") as? String)
+    ?.trim()
+    ?.trimEnd('/')
+    ?.takeIf { it.isNotEmpty() }
+    ?: "https://nexus-ai-backend-six.vercel.app"
+
 android {
     namespace = "com.nexusai.app"
     compileSdk = 35
@@ -14,8 +20,9 @@ android {
         minSdk = 26
         targetSdk = 35
         // Increase versionCode for every installable update.
-        versionCode = 13
-        versionName = "1.4.7"
+        versionCode = 16
+        versionName = "1.5.0"
+        buildConfigField("String", "BACKEND_BASE_URL", "\"$backendBaseUrl\"")
     }
 
     signingConfigs {
@@ -38,13 +45,7 @@ android {
     }
 
     buildTypes {
-        getByName("debug") {
-            // Debug APKs use the Preview backend for testing.
-            buildConfigField("String", "NEXUS_BACKEND_BASE_URL", "\"https://nexus-preview-bridge-ncgpt.vercel.app/api\"")
-        }
         getByName("release") {
-            // Keep the existing Production backend for release builds.
-            buildConfigField("String", "NEXUS_BACKEND_BASE_URL", "\"https://nexus-ai-backend-six.vercel.app\"")
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
