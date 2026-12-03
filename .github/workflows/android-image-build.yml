@@ -83,7 +83,7 @@ jobs:
       - name: Build signed release APK
         env:
           # PR #34 is a Preview-only test build. Other builds use Production.
-          NEXUS_BACKEND_BASE_URL: ${{ github.event.pull_request.number == 34 && 'https://nexus-preview-bridge-ncgpt.vercel.app/api' || 'https://nexus-ai-backend-six.vercel.app' }}
+          NEXUS_BACKEND_BASE_URL: ${{ github.event.pull_request.number == 34 && 'https://nexus-preview-bridge-a8c8hy7lr-ncgpt.vercel.app/api' || 'https://nexus-ai-backend-six.vercel.app' }}
           NEXUS_VERSION_NAME: ${{ github.event.pull_request.number == 34 && '1.5.3-preview' || '1.5.3' }}
         run: |
           echo "Release backend: $NEXUS_BACKEND_BASE_URL"
