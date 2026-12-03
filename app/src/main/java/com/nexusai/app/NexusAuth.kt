@@ -189,7 +189,13 @@ internal fun NexusRoot() {
                 Text("NEXUS AI ආරක්ෂිත සම්බන්ධතාව සකස් කරමින්...")
             }
         }
-        accessToken != null -> NexusApp(accessToken = accessToken!!)
+        accessToken != null -> NexusApp(
+            accessToken = accessToken!!,
+            onLogout = {
+                NexusAuthManager.clearSession(context)
+                accessToken = null
+            }
+        )
         else -> NexusAuthScreen(
             busy = authBusy,
             message = authMessage,
