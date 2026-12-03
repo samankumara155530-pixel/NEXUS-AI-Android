@@ -5,6 +5,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val backendBaseUrl = (project.findProperty("NEXUS_BACKEND_BASE_URL") as? String)
+    ?.trim()
+    ?.trimEnd('/')
+    ?.takeIf { it.isNotEmpty() }
+    ?: "https://nexus-ai-backend-six.vercel.app"
+
 android {
     namespace = "com.nexusai.app"
     compileSdk = 35
@@ -16,6 +22,7 @@ android {
         // Increase versionCode for every installable update.
         versionCode = 16
         versionName = "1.5.0"
+        buildConfigField("String", "BACKEND_BASE_URL", "\"$backendBaseUrl\"")
     }
 
     signingConfigs {
@@ -51,6 +58,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
