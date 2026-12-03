@@ -90,8 +90,7 @@ private const val KEY_SCRIPTS = "saved_scripts"
 private const val KEY_MEMORIES = "nexus_smart_memories"
 private const val KEY_ALIAS = "NEXUS_AI_ENCRYPTION_KEY"
 
-private const val BACKEND_URL =
-    "https://nexus-ai-backend-six.vercel.app/chat"
+private val BACKEND_URL = BuildConfig.NEXUS_BACKEND_BASE_URL + "/chat"
 
 // MAIN ACTIVITY
 
@@ -1071,7 +1070,7 @@ internal fun NexusApp(accessToken: String) {
                             val answer = json.optString("reply", json.optString("response", ""))
                             val imageBase64 = json.optString("imageBase64")
                             val imageMarker = if (json.optBoolean("imageGeneration") && imageBase64.isNotBlank()) {
-                                "\\n" + CHAT_IMAGE_FILE_MARKER + saveGeneratedChatImage(context, imageBase64)
+                                "\n" + CHAT_IMAGE_FILE_MARKER + saveGeneratedChatImage(context, imageBase64)
                             } else ""
                             if (answer.isNotBlank()) answer + imageMarker else response.ifBlank { "AI වෙතින් හිස් පිළිතුරක් ලැබුණි." }
 
@@ -1110,7 +1109,7 @@ internal fun NexusApp(accessToken: String) {
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val connection = (URL("https://nexus-ai-backend-six.vercel.app/image-usage")
+                    val connection = (URL("${BuildConfig.NEXUS_BACKEND_BASE_URL}/image-usage")
                         .openConnection() as HttpURLConnection)
                     try {
                         connection.requestMethod = "GET"
@@ -1156,7 +1155,7 @@ internal fun NexusApp(accessToken: String) {
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val connection = (URL("https://nexus-ai-backend-six.vercel.app/generate-image")
+                    val connection = (URL("${BuildConfig.NEXUS_BACKEND_BASE_URL}/generate-image")
                         .openConnection() as HttpURLConnection)
                     try {
                         connection.requestMethod = "POST"
