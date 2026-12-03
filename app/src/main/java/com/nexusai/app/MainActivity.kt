@@ -397,7 +397,7 @@ private enum class Tab {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NexusApp(accessToken: String) {
+internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -3350,6 +3350,28 @@ internal fun NexusApp(accessToken: String) {
 
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+
+                                Spacer(Modifier.height(18.dp))
+
+                                // ACCOUNT SESSION
+
+                                Text(
+                                    if (sinhala) "ගිණුම" else "Account",
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Text(
+                                    if (sinhala) "මෙම උපාංගයෙන් ඔබගේ NEXUS AI සැසියෙන් ඉවත් වන්න." else "Sign out of your NEXUS AI session on this device.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                OutlinedButton(
+                                    onClick = onLogout,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (sinhala) "ගිණුමෙන් ඉවත් වන්න" else "Sign out")
+                                }
 
                                 Spacer(Modifier.height(18.dp))
 
