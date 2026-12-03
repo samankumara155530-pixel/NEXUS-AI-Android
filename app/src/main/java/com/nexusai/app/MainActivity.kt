@@ -807,7 +807,7 @@ internal fun NexusApp(accessToken: String) {
                     // so the model can use up to six uploaded images as visual references.
                     val tileSize = 500
                     val gutter = 20
-                    val columns = 2
+                    val columns = if (selectedBitmaps.size == 1) 1 else 2
                     val rows = (selectedBitmaps.size + columns - 1) / columns
                     val sheet = Bitmap.createBitmap(
                         columns * tileSize, rows * tileSize, Bitmap.Config.ARGB_8888
