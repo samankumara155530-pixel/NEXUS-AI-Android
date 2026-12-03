@@ -14,8 +14,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Increase versionCode for every installable update.
-        versionCode = 18
-        versionName = "1.5.2"
+        versionCode = 19
+        versionName = System.getenv("NEXUS_VERSION_NAME") ?: "1.5.3"
     }
 
     signingConfigs {
@@ -43,8 +43,9 @@ android {
             buildConfigField("String", "NEXUS_BACKEND_BASE_URL", "\"https://nexus-preview-bridge-ncgpt.vercel.app/api\"")
         }
         getByName("release") {
-            // Keep the existing Production backend for release builds.
-            buildConfigField("String", "NEXUS_BACKEND_BASE_URL", "\"https://nexus-ai-backend-six.vercel.app\"")
+            // Default to Production; CI may select Preview for a test APK only.
+            val releaseBackendUrl = System.getenv("NEXUS_BACKEND_BASE_URL")?.trim()?.takeIf { it.startsWith("https://") } ?: "https://nexus-ai-backend-six.vercel.app"
+            buildConfigField("String", "NEXUS_BACKEND_BASE_URL", "\"$releaseBackendUrl\"")
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
