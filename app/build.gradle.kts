@@ -40,7 +40,7 @@ android {
     buildTypes {
         getByName("debug") {
             // Debug APKs use the Preview backend for testing.
-            buildConfigField("String", "NEXUS_BACKEND_BASE_URL", "\"https://nexus-preview-bridge-2l2ip6j47-ncgpt.vercel.app/api\"")
+            buildConfigField("String", "NEXUS_BACKEND_BASE_URL", "\"https://nexus-preview-bridge-ncgpt.vercel.app/api\"")
         }
         getByName("release") {
             // Default to Production; CI may select Preview for a test APK only.
