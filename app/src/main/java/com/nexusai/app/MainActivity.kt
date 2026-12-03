@@ -1030,7 +1030,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                     val historyArray = JSONArray()
                     previousHistory.takeLast(12).forEach { item ->
                         val isUser = item.startsWith("ඔබ: ") || item.startsWith("You: ")
-                        val text = item.removePrefix("ඔබ: ").removePrefix("You: ")
+                        val text = item.substringBefore(CHAT_IMAGE_FILE_MARKER).removePrefix("ඔබ: ").removePrefix("You: ").trim()
                         historyArray.put(
                             JSONObject()
                                 .put("role", if (isUser) "user" else "model")
