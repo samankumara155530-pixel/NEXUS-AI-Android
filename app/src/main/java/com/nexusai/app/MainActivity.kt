@@ -993,9 +993,6 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
             return
         }
 
-        // Capture previous history before adding current message.
-        // This prevents sending the current message twice.
-
         val previousHistory = chatMessages.toList()
         val memorySnapshot = memories.toList()
 
@@ -1007,32 +1004,20 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
 
         scope.launch {
 
-            val reply = withContext(Dispatchers.IO) {
+            val backendResult = withContext(Dispatchers.IO) {
 
                 var connection: HttpURLConnection? = null
 
                 try {
-
                     connection =
-                        (URL(BACKEND_URL)
-                            .openConnection() as HttpURLConnection)
+                        (URL(BACKEND_URL).openConnection() as HttpURLConnection)
                             .apply {
-
                                 requestMethod = "POST"
                                 connectTimeout = 20000
-                                readTimeout = 30000
+                                readTimeout = 50000
                                 doOutput = true
-
-                                setRequestProperty(
-                                    "Content-Type",
-                                    "application/json; charset=utf-8"
-                                )
-
-                                setRequestProperty(
-                                    "Accept",
-                                    "application/json"
-                                )
-
+                                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                                setRequestProperty("Accept", "application/json")
                                 setRequestProperty(
                                     "Authorization",
                                     "Bearer ${NexusAuthManager.refreshAccessToken(context, accessToken)}"
@@ -1040,36 +1025,18 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                             }
 
                     val memoryArray = JSONArray()
-
-                    memorySnapshot
-                        .take(30)
-                        .forEach {
-                            memoryArray.put(it.take(500))
-                        }
+                    memorySnapshot.take(30).forEach { memoryArray.put(it.take(500)) }
 
                     val historyArray = JSONArray()
-
-                    previousHistory
-                        .takeLast(12)
-                        .forEach { item ->
-
-                            val isUser =
-                                item.startsWith("ඔබ: ") ||
-                                    item.startsWith("You: ")
-
-                            val text = item
-                                .removePrefix("ඔබ: ")
-                                .removePrefix("You: ")
-
-                            historyArray.put(
-                                JSONObject()
-                                    .put(
-                                        "role",
-                                        if (isUser) "user" else "model"
-                                    )
-                                    .put("text", text)
-                            )
-                        }
+                    previousHistory.takeLast(12).forEach { item ->
+                        val isUser = item.startsWith("ඔබ: ") || item.startsWith("You: ")
+                        val text = item.removePrefix("ඔබ: ").removePrefix("You: ")
+                        historyArray.put(
+                            JSONObject()
+                                .put("role", if (isUser) "user" else "model")
+                                .put("text", text)
+                        )
+                    }
 
                     val body = JSONObject()
                         .put("message", userText)
@@ -1077,62 +1044,168 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                         .put("history", historyArray)
                         .toString()
 
-                    connection.outputStream.use {
-                        it.write(
-                            body.toByteArray(Charsets.UTF_8)
-                        )
-                    }
+                    connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
 
                     val code = connection.responseCode
-
-                    val stream = if (code in 200..299) {
-                        connection.inputStream
-                    } else {
-                        connection.errorStream
-                    }
-
-                    val response = stream
-                        ?.bufferedReader()
-                        ?.use { it.readText() }
-                        .orEmpty()
+                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
 
                     if (code in 200..299) {
-
                         try {
-
-                            val json = JSONObject(response)
-
-                            val answer = json.optString("reply", json.optString("response", ""))
-                            val imageBase64 = json.optString("imageBase64")
-                            val imageMarker = if (json.optBoolean("imageGeneration") && imageBase64.isNotBlank()) {
-                                "\\n" + CHAT_IMAGE_FILE_MARKER + saveGeneratedChatImage(context, imageBase64)
-                            } else ""
-                            if (answer.isNotBlank()) answer + imageMarker else response.ifBlank { "AI වෙතින් හිස් පිළිතුරක් ලැබුණි." }
-
+                            JSONObject(response)
                         } catch (_: Exception) {
-
-                            response.ifBlank {
-                                "AI වෙතින් වලංගු පිළිතුරක් ලැබුණේ නැහැ."
-                            }
+                            JSONObject().put(
+                                "reply",
+                                response.ifBlank { "AI වෙතින් වලංගු පිළිතුරක් ලැබුණේ නැහැ." }
+                            )
                         }
-
                     } else {
-
-                        "AI සේවාවේ දෝෂයක්: $code\n$response"
+                        JSONObject().put("reply", "AI සේවාවේ දෝෂයක්: $code\n$response")
                     }
-
                 } catch (e: Exception) {
-
-                    "සම්බන්ධතාවය අසාර්ථකයි: " +
-                        (e.localizedMessage ?: "නොදන්නා දෝෂයක්")
-
+                    JSONObject().put(
+                        "reply",
+                        "සම්බන්ධතාවය අසාර්ථකයි: " +
+                            (e.localizedMessage ?: "නොදන්නා දෝෂයක්")
+                    )
                 } finally {
-
                     connection?.disconnect()
                 }
             }
 
-            chatMessages = chatMessages + reply
+            val reply = backendResult.optString("reply", backendResult.optString("response", ""))
+            val imageAction = Regex(
+                """\[\[NEXUS_IMAGE_REQUEST\]\](.*?)\[\[/NEXUS_IMAGE_REQUEST\]\]""",
+                setOf(RegexOption.DOT_MATCHES_ALL)
+            ).find(reply)
+
+            if (imageAction == null) {
+                chatMessages = chatMessages + reply.ifBlank { "AI වෙතින් හිස් පිළිතුරක් ලැබුණි." }
+            } else {
+                val requestedImagePrompt = imageAction.groupValues.getOrNull(1)?.trim().orEmpty()
+                val visibleReply = reply.replace(imageAction.value, "").trim()
+
+                chatMessages = chatMessages + visibleReply.ifBlank {
+                    if (sinhala) "ඔබගේ රූප ඉල්ලීම සකස් කළා." else "Your image request is ready."
+                }
+
+                val statusIndex = chatMessages.size
+                chatMessages = chatMessages + if (sinhala) {
+                    "NEXO ඔබගේ රූපය නිර්මාණය කරමින්..."
+                } else {
+                    "NEXO is generating your image..."
+                }
+
+                try {
+                    if (requestedImagePrompt.isBlank()) {
+                        throw IllegalStateException("Image prompt was empty.")
+                    }
+                    if (requestedImagePrompt.length > 1900) {
+                        throw IllegalStateException("Image prompt is too long (maximum 1900 characters).")
+                    }
+
+                    val generatedImageBase64 = withContext(Dispatchers.IO) {
+                        val connection = (URL("${BuildConfig.BACKEND_BASE_URL.trimEnd('/')}/generate-image")
+                            .openConnection() as HttpURLConnection)
+                        try {
+                            connection.requestMethod = "POST"
+                            connection.connectTimeout = 20000
+                            connection.readTimeout = 100000
+                            connection.doOutput = true
+                            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                            connection.setRequestProperty("Accept", "application/json")
+                            connection.setRequestProperty(
+                                "Authorization",
+                                "Bearer ${NexusAuthManager.refreshAccessToken(context, accessToken)}"
+                            )
+
+                            val userReference = referenceImageBase64?.takeIf { it.isNotBlank() }
+                            val locationReference = backendResult.optJSONObject("imageReference")
+                            val locationReferenceBase64 = locationReference?.optString("imageBase64").orEmpty()
+                            val referenceBase64 = userReference ?: locationReferenceBase64.takeIf { it.isNotBlank() }
+
+                            val qualityGuidance = when (imageQuality) {
+                                "high" -> "High detail, refined lighting, carefully rendered details."
+                                "cinematic" -> "Premium cinematic quality, professional lighting, rich composition."
+                                else -> "Balanced clean image quality with clear subject and natural details."
+                            }
+
+                            val requestBody = JSONObject()
+                                .put("prompt", requestedImagePrompt)
+                                .put("aspectRatio", imageAspectRatio)
+                                .put("qualityGuidance", qualityGuidance)
+
+                            if (!referenceBase64.isNullOrBlank()) {
+                                requestBody.put("referenceImageBase64", referenceBase64)
+                                requestBody.put(
+                                    "referenceImageMimeType",
+                                    if (userReference != null) "image/jpeg"
+                                    else locationReference?.optString("mimeType").orEmpty().ifBlank { "image/jpeg" }
+                                )
+                            }
+
+                            connection.outputStream.use {
+                                it.write(requestBody.toString().toByteArray(Charsets.UTF_8))
+                            }
+
+                            val code = connection.responseCode
+                            val responseText = (
+                                if (code in 200..299) connection.inputStream else connection.errorStream
+                            )?.bufferedReader()?.use { it.readText() }.orEmpty()
+
+                            if (code !in 200..299) {
+                                val error = try {
+                                    JSONObject(responseText).optString("error")
+                                } catch (_: Exception) {
+                                    ""
+                                }
+                                throw IllegalStateException(error.ifBlank { "Image service HTTP $code" })
+                            }
+
+                            val json = JSONObject(responseText)
+                            if (!json.optBoolean("success", false)) {
+                                throw IllegalStateException(
+                                    json.optString("error").ifBlank { "Image generation failed." }
+                                )
+                            }
+
+                            json.optString("imageBase64").takeIf { it.isNotBlank() }
+                                ?: throw IllegalStateException("Image data was empty.")
+                        } finally {
+                            connection.disconnect()
+                        }
+                    }
+
+                    val imagePath = withContext(Dispatchers.IO) {
+                        saveGeneratedChatImage(context, generatedImageBase64)
+                    }
+
+                    val locationReference = backendResult.optJSONObject("imageReference")
+                    val attribution = listOf(
+                        locationReference?.optString("title").orEmpty(),
+                        locationReference?.optString("license").orEmpty(),
+                        locationReference?.optString("artist").orEmpty(),
+                        locationReference?.optString("pageUrl").orEmpty()
+                    ).filter { it.isNotBlank() }.joinToString(" · ")
+
+                    val imageMessage = (if (attribution.isNotBlank()) "Reference: $attribution\n" else "") +
+                        CHAT_IMAGE_FILE_MARKER + imagePath
+
+                    chatMessages = chatMessages.toMutableList().also {
+                        if (statusIndex in it.indices) it[statusIndex] = imageMessage
+                    }
+                } catch (error: Exception) {
+                    val failureMessage = if (sinhala) {
+                        "රූපය නිර්මාණය කළ නොහැකි වුණා: ${error.localizedMessage ?: "නොදන්නා දෝෂයක්"}"
+                    } else {
+                        "Could not generate image: ${error.localizedMessage ?: "Unknown error"}"
+                    }
+                    chatMessages = chatMessages.toMutableList().also {
+                        if (statusIndex in it.indices) it[statusIndex] = failureMessage
+                    }
+                }
+            }
+
             isSending = false
         }
     }
