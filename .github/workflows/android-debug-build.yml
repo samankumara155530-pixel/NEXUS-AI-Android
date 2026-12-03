@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - preview/auth-fix-update-2026-12-03
     paths:
       - "app/**"
       - "*.gradle.kts"
