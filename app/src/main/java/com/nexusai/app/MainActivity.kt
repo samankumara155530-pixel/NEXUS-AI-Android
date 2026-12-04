@@ -691,7 +691,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                     chatReferenceImages = encodedImages
                     if (uris.size > 3) Toast.makeText(context, if (sinhala) "පළමු රූප 3 පමණක් අමුණා ඇත" else "Only the first 3 reference images were attached", Toast.LENGTH_LONG).show()
                 } catch (error: Exception) {
-                    Toast.makeText(context, "Image attach failed: \${error.localizedMessage ?: "Unknown error"}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Image attach failed: ${error.localizedMessage ?: "Unknown error"}", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -2073,7 +2073,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                                     chatReferenceImages.take(3).forEach { (_, _, bitmap) ->
                                         Image(bitmap = bitmap.asImageBitmap(), contentDescription = if (sinhala) "අමුණා ඇති reference image" else "Attached reference image", modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
                                     }
-                                    Text(if (sinhala) "Reference \${chatReferenceImages.size}/3" else "References \${chatReferenceImages.size}/3", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(if (sinhala) "Reference ${chatReferenceImages.size}/3" else "References ${chatReferenceImages.size}/3", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     IconButton(onClick = { chatReferenceImages = emptyList() }) {
                                         Icon(Icons.Default.Close, contentDescription = if (sinhala) "සියල්ල ඉවත් කරන්න" else "Remove references")
                                     }
