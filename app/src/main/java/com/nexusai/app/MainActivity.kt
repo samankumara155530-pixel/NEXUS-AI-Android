@@ -1076,8 +1076,12 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                         )
                     }
 
-                    val previousImagePath = previousHistory.lastOrNull { it.contains(CHAT_IMAGE_FILE_MARKER) }
-                        ?.substringAfter(CHAT_IMAGE_FILE_MARKER)?.trim().orEmpty()
+                    val previousImageEditIntent = Regex("(?i)\\b(edit|change|modify|remove|add|replace|transform|retouch|this image|that image)\\b").containsMatchIn(userText) ||
+                        listOf("මේ රූපය", "මේක", "මෙහි", "වෙනස්", "එකතු", "දාන්න", "අයින්", "ඉවත්").any { userText.contains(it, ignoreCase = true) }
+                    val previousImagePath = if (previousImageEditIntent) {
+                        previousHistory.lastOrNull { it.contains(CHAT_IMAGE_FILE_MARKER) }
+                            ?.substringAfter(CHAT_IMAGE_FILE_MARKER)?.trim().orEmpty()
+                    } else ""
                     val previousImageBase64 = if (previousImagePath.isNotBlank()) {
                         val previousImageFile = java.io.File(previousImagePath)
                         if (previousImageFile.isFile && previousImageFile.length() > 0L) {
