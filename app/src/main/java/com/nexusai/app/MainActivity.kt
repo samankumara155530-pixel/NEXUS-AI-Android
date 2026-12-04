@@ -1087,7 +1087,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                         if (previousImageFile.isFile && previousImageFile.length() > 0L) {
                             val original = BitmapFactory.decodeFile(previousImagePath)
                             if (original != null) {
-                                val scale = minOf(512f / original.width, 512f / original.height, 1f)
+                                val scale = minOf(510f / original.width, 510f / original.height, 1f)
                                 val resized = if (scale < 1f) Bitmap.createScaledBitmap(
                                     original, (original.width * scale).toInt().coerceAtLeast(1),
                                     (original.height * scale).toInt().coerceAtLeast(1), true
