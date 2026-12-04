@@ -1271,6 +1271,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                             .put("prompt", "$cleanPrompt\n\nImage quality guidance: $qualityGuidance")
                             .put("aspectRatio", imageAspectRatio)
                             .put("qualityGuidance", qualityGuidance)
+                            .put("quality", imageQuality)
                             .apply { referenceImageBase64?.let { put("referenceImageBase64", it) } }
                         connection.outputStream.use {
                             it.write(body.toString().toByteArray(Charsets.UTF_8))
