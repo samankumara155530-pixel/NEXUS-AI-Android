@@ -672,7 +672,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                             val original = context.contentResolver.openInputStream(uri)?.use {
                                 BitmapFactory.decodeStream(it)
                             } ?: throw IllegalStateException("Could not read selected image")
-                            val scale = minOf(1024f / original.width, 1024f / original.height, 1f)
+                            val scale = minOf(512f / original.width, 512f / original.height, 1f)
                             val resized = if (scale < 1f) Bitmap.createScaledBitmap(
                                 original, (original.width * scale).toInt().coerceAtLeast(1),
                                 (original.height * scale).toInt().coerceAtLeast(1), true
@@ -1087,7 +1087,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                         if (previousImageFile.isFile && previousImageFile.length() > 0L) {
                             val original = BitmapFactory.decodeFile(previousImagePath)
                             if (original != null) {
-                                val scale = minOf(768f / original.width, 768f / original.height, 1f)
+                                val scale = minOf(512f / original.width, 512f / original.height, 1f)
                                 val resized = if (scale < 1f) Bitmap.createScaledBitmap(
                                     original, (original.width * scale).toInt().coerceAtLeast(1),
                                     (original.height * scale).toInt().coerceAtLeast(1), true
