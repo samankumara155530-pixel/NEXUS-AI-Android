@@ -20,7 +20,7 @@ android {
         minSdk = 26
         targetSdk = 35
         // Increase versionCode for every installable update.
-        versionCode = 22
+        versionCode = 23
         versionName = System.getenv("NEXUS_VERSION_NAME") ?: "1.5.3"
         buildConfigField("String", "BACKEND_BASE_URL", "\"$backendBaseUrl\"")
     }
