@@ -40,6 +40,13 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Configure Preview backend for Auth-fix Preview PR
+        if: github.event_name == 'pull_request' && startsWith(github.base_ref, 'preview/')
+        run: echo "NEXUS_BACKEND_BASE_URL=https://nexus-preview-bridge-lvijjlc0k-ncgpt.vercel.app/api" >> "$GITHUB_ENV"
+      - name: Configure Preview version for Preview PR
+        if: github.event_name == 'pull_request' && startsWith(github.base_ref, 'preview/')
+        run: echo "NEXUS_VERSION_NAME=1.5.3-preview" >> "$GITHUB_ENV"
+
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
 
