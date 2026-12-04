@@ -42,7 +42,7 @@ jobs:
 
       - name: Configure Preview backend for Auth-fix Preview PR
         if: github.event_name == 'pull_request' && startsWith(github.base_ref, 'preview/')
-        run: echo "NEXUS_BACKEND_BASE_URL=https://nexus-preview-bridge-q6616djky-ncgpt.vercel.app/api" >> "$GITHUB_ENV"
+        run: echo "NEXUS_BACKEND_BASE_URL=https://nexus-preview-bridge-3c1fse8f9-ncgpt.vercel.app/api" >> "$GITHUB_ENV"
       - name: Configure Preview version for Preview PR
         if: github.event_name == 'pull_request' && startsWith(github.base_ref, 'preview/')
         run: echo "NEXUS_VERSION_NAME=1.5.3-preview" >> "$GITHUB_ENV"
