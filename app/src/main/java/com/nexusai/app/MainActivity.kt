@@ -615,7 +615,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
     var referenceImageBase64 by remember { mutableStateOf<String?>(null) }
     var referenceImagePreview by remember { mutableStateOf<Bitmap?>(null) }
     var imageAspectRatio by remember { mutableStateOf("1:1") }
-    var imageQuality by remember { mutableStateOf("standard") }
+    var imageQuality by remember { mutableStateOf("high") }
     var chatImageMode by remember { mutableStateOf(false) }
     var isGeneratingImage by remember { mutableStateOf(false) }
     var generatedImage by remember { mutableStateOf<Bitmap?>(null) }
@@ -625,7 +625,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
     var imageUsageError by remember { mutableStateOf("") }
     var lastGeneratedPrompt by remember { mutableStateOf("") }
     var lastGeneratedRatio by remember { mutableStateOf("1:1") }
-    var lastGeneratedQuality by remember { mutableStateOf("standard") }
+    var lastGeneratedQuality by remember { mutableStateOf("high") }
     val imageHistory = remember { mutableStateListOf<String>().apply { addAll(readStringList(context, "nexus_image_history")) } }
 
     var calendarEventTitle by remember {
