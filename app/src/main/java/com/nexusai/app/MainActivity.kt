@@ -633,7 +633,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
     }
 
 
-    var chatReferenceImages by remember { mutableStateOf<List<Pair<String, Bitmap>>>(emptyList()) }
+    var chatReferenceImages by remember { mutableStateOf<List<Triple<String, String, Bitmap>>>(emptyList()) }
 
     var prompt by remember {
         mutableStateOf("")
@@ -677,12 +677,15 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                                 original, (original.width * scale).toInt().coerceAtLeast(1),
                                 (original.height * scale).toInt().coerceAtLeast(1), true
                             ) else original
+                            val imageFormat = if (original.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                            val imageMimeType = if (imageFormat == Bitmap.CompressFormat.PNG) "image/png" else "image/jpeg"
                             val bytes = java.io.ByteArrayOutputStream().use { output ->
-                                resized.compress(Bitmap.CompressFormat.JPEG, 80, output)
+                                if (imageFormat == Bitmap.CompressFormat.PNG) resized.compress(imageFormat, 100, output)
+                                else resized.compress(imageFormat, 76, output)
                                 output.toByteArray()
                             }
-                            if (bytes.size > 1_500_000) throw IllegalStateException("Each reference image must be under 1.5 MB after compression")
-                            Pair(Base64.encodeToString(bytes, Base64.NO_WRAP), resized)
+                            if (bytes.size > 800_000) throw IllegalStateException("Each reference image must be under 800 KB after compression")
+                            Triple(Base64.encodeToString(bytes, Base64.NO_WRAP), imageMimeType, resized)
                         }
                     }
                     chatReferenceImages = encodedImages
@@ -1073,8 +1076,8 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                         )
                     }
 
-                    val previousImageEditIntent = Regex("(?i)\\b(edit|change|modify|remove|add|replace|transform|retouch|make|create|style|enhance|improve|turn|upscale|this image|that image)\\b").containsMatchIn(userText) ||
-                        listOf("මේ රූපය", "මේක", "මෙහි", "වෙනස්", "එකතු", "දාන්න", "අයින්", "ඉවත්", "කරන්න", "කරලා", "වගේ", "තව").any { userText.contains(it, ignoreCase = true) }
+                    val previousImageEditIntent = Regex("(?i)\\b(edit|change|modify|remove|add|replace|transform|retouch|make|create|style|enhance|improve|turn|upscale|brand|branding|logo|apply|overlay|put|place|this image|that image)\\b").containsMatchIn(userText) ||
+                        listOf("මේ රූපය", "මේක", "මෙහි", "වෙනස්", "එකතු", "දාන්න", "අයින්", "ඉවත්", "කරන්න", "කරලා", "වගේ", "තව", "ලෝගෝ", "ලාංඡනය", "බ්‍රෑන්ඩ්", "බ්‍රෑන්ඩින්", "යොදන්න", "අලංකාර").any { userText.contains(it, ignoreCase = true) }
                     val previousImagePath = if (previousImageEditIntent) {
                         previousHistory.lastOrNull { it.contains(CHAT_IMAGE_FILE_MARKER) }
                             ?.substringAfter(CHAT_IMAGE_FILE_MARKER)?.trim().orEmpty()
@@ -1084,23 +1087,23 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                         if (previousImageFile.isFile && previousImageFile.length() > 0L) {
                             val original = BitmapFactory.decodeFile(previousImagePath)
                             if (original != null) {
-                                val scale = minOf(1024f / original.width, 1024f / original.height, 1f)
+                                val scale = minOf(768f / original.width, 768f / original.height, 1f)
                                 val resized = if (scale < 1f) Bitmap.createScaledBitmap(
                                     original, (original.width * scale).toInt().coerceAtLeast(1),
                                     (original.height * scale).toInt().coerceAtLeast(1), true
                                 ) else original
                                 java.io.ByteArrayOutputStream().use { output ->
-                                    resized.compress(Bitmap.CompressFormat.JPEG, 82, output)
+                                    resized.compress(Bitmap.CompressFormat.JPEG, 72, output)
                                     val bytes = output.toByteArray()
-                                    if (bytes.size <= 2_200_000) Base64.encodeToString(bytes, Base64.NO_WRAP) else null
+                                    if (bytes.size <= 700_000) Base64.encodeToString(bytes, Base64.NO_WRAP) else null
                                 }
                             } else null
                         } else null
                     } else null
                     val baseImageBase64 = previousImageBase64
                     val referenceImageArray = JSONArray()
-                    attachedReferenceImages.forEach { (encoded, _) ->
-                        referenceImageArray.put(JSONObject().put("base64", encoded).put("mimeType", "image/jpeg"))
+                    attachedReferenceImages.forEach { (encoded, mimeType, _) ->
+                        referenceImageArray.put(JSONObject().put("base64", encoded).put("mimeType", mimeType))
                     }
 
                     val bodyJson = JSONObject()
@@ -1116,7 +1119,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                     if (referenceImageArray.length() > 0) {
                         bodyJson.put("referenceImages", referenceImageArray)
                         bodyJson.put("referenceImageBase64", attachedReferenceImages.first().first)
-                        bodyJson.put("referenceImageMimeType", "image/jpeg")
+                        bodyJson.put("referenceImageMimeType", attachedReferenceImages.first().second)
                     }
                     val body = bodyJson.toString()
 
@@ -2069,7 +2072,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                             }
                             if (chatReferenceImages.isNotEmpty()) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    chatReferenceImages.take(3).forEach { (_, bitmap) ->
+                                    chatReferenceImages.take(3).forEach { (_, _, bitmap) ->
                                         Image(bitmap = bitmap.asImageBitmap(), contentDescription = if (sinhala) "අමුණා ඇති reference image" else "Attached reference image", modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
                                     }
                                     Text(if (sinhala) "Reference \${chatReferenceImages.size}/3" else "References \${chatReferenceImages.size}/3", color = MaterialTheme.colorScheme.onSurfaceVariant)
