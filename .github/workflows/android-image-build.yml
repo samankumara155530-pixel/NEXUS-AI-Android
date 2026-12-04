@@ -48,10 +48,10 @@ jobs:
 
       - name: Configure Preview backend for Preview integration PR
         if: github.event_name == 'pull_request' && github.base_ref == 'preview/integration-2026-12-02'
-        run: echo "NEXUS_BACKEND_BASE_URL=https://nexus-preview-bridge-lvijjlc0k-ncgpt.vercel.app/api" >> "$GITHUB_ENV"
+        run: echo "NEXUS_BACKEND_BASE_URL=https://nexus-preview-bridge-q6616djky-ncgpt.vercel.app/api" >> "$GITHUB_ENV"
       - name: Configure Preview backend for Auth-fix Preview PR
         if: github.event_name == 'pull_request' && github.base_ref == 'preview/auth-fix-update-2026-12-03'
-        run: echo "NEXUS_BACKEND_BASE_URL=https://nexus-preview-bridge-lvijjlc0k-ncgpt.vercel.app/api" >> "$GITHUB_ENV"
+        run: echo "NEXUS_BACKEND_BASE_URL=https://nexus-preview-bridge-q6616djky-ncgpt.vercel.app/api" >> "$GITHUB_ENV"
       - name: Configure Preview version for Preview integration PR
         if: github.event_name == 'pull_request' && startsWith(github.base_ref, 'preview/')
         run: echo "NEXUS_VERSION_NAME=1.5.3-preview" >> "$GITHUB_ENV"
