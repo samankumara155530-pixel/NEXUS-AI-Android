@@ -1021,6 +1021,102 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
         tab = Tab.CHAT
     }
 
+    // Convert a Gemini Image Director action into an actual FLUX request.
+    suspend fun generateImageFromChatAction(
+        imagePrompt: String,
+        attachedReferences: List<Triple<String, String, Bitmap>>,
+        locationReference: JSONObject?
+    ): String {
+        if (imagePrompt.isBlank()) throw IllegalStateException("Image prompt was empty.")
+        if (imagePrompt.length > 1900) throw IllegalStateException("Image prompt exceeds the 1900 character limit.")
+
+        return withContext(Dispatchers.IO) {
+            var referenceBase64: String? = null
+            var referenceMimeType = "image/jpeg"
+
+            if (attachedReferences.isNotEmpty()) {
+                val images = attachedReferences.take(3).map { it.third }
+                val tileSize = 500
+                val columns = if (images.size == 1) 1 else 2
+                val rows = (images.size + columns - 1) / columns
+                val sheet = Bitmap.createBitmap(columns * tileSize, rows * tileSize, Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(sheet)
+                canvas.drawColor(android.graphics.Color.BLACK)
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+                images.forEachIndexed { index, bitmap ->
+                    val col = index % columns
+                    val row = index / columns
+                    val areaLeft = col * tileSize + 10
+                    val areaTop = row * tileSize + 10
+                    val areaSize = tileSize - 20
+                    val scale = minOf(areaSize.toFloat() / bitmap.width, areaSize.toFloat() / bitmap.height)
+                    val width = (bitmap.width * scale).toInt().coerceAtLeast(1)
+                    val height = (bitmap.height * scale).toInt().coerceAtLeast(1)
+                    val left = areaLeft + (areaSize - width) / 2
+                    val top = areaTop + (areaSize - height) / 2
+                    canvas.drawBitmap(bitmap, null, android.graphics.Rect(left, top, left + width, top + height), paint)
+                }
+                referenceBase64 = java.io.ByteArrayOutputStream().use { output ->
+                    sheet.compress(Bitmap.CompressFormat.JPEG, 80, output)
+                    Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                }
+            } else {
+                val researchedImage = locationReference?.optString("imageBase64").orEmpty()
+                if (researchedImage.isNotBlank()) {
+                    referenceBase64 = researchedImage
+                    referenceMimeType = locationReference?.optString("mimeType", "image/jpeg") ?: "image/jpeg"
+                }
+            }
+
+            val connection = (URL(BuildConfig.BACKEND_BASE_URL + "/generate-image")
+                .openConnection() as HttpURLConnection)
+            try {
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 20000
+                connection.readTimeout = 100000
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                connection.setRequestProperty("Accept", "application/json")
+                connection.setRequestProperty(
+                    "Authorization",
+                    "Bearer ${NexusAuthManager.refreshAccessToken(context, accessToken)}"
+                )
+                val qualityGuidance = when (imageQuality) {
+                    "high" -> "High detail, intricate textures, refined lighting, carefully rendered details."
+                    "cinematic" -> "Premium cinematic visual quality, dramatic professional lighting, rich composition, highly refined details."
+                    else -> "Balanced clean image quality with clear subject and natural details."
+                }
+                val body = JSONObject()
+                    .put("prompt", imagePrompt)
+                    .put("aspectRatio", imageAspectRatio)
+                    .put("qualityGuidance", qualityGuidance)
+                    .put("quality", imageQuality)
+                    .apply {
+                        referenceBase64?.let {
+                            put("referenceImageBase64", it)
+                            put("referenceImageMimeType", referenceMimeType)
+                        }
+                    }
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) {
+                    val error = try { JSONObject(responseText).optString("error") } catch (_: Exception) { "" }
+                    throw IllegalStateException(error.ifBlank { "HTTP $code" })
+                }
+                val json = JSONObject(responseText)
+                if (!json.optBoolean("success", false)) {
+                    throw IllegalStateException(json.optString("error").ifBlank { "Image generation failed." })
+                }
+                json.optString("imageBase64").takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Image data was empty.")
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
     // SEND CHAT
 
     fun sendMessage() {
@@ -1150,9 +1246,32 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                 }
             }
 
-            val reply = backendResult.optString("reply", backendResult.optString("response", ""))
-            val hasGeneratedImage = backendResult.optBoolean("imageGeneration", false)
-            val imageBase64 = backendResult.optString("imageBase64")
+            val rawReply = backendResult.optString("reply", backendResult.optString("response", ""))
+            val actionStart = rawReply.indexOf("[[NEXUS_IMAGE_REQUEST]]")
+            val actionEndMarker = "[[/NEXUS_IMAGE_REQUEST]]"
+            val actionEnd = if (actionStart >= 0) rawReply.indexOf(actionEndMarker, actionStart) else -1
+            val imageActionPrompt = if (actionStart >= 0 && actionEnd > actionStart) {
+                rawReply.substring(actionStart + "[[NEXUS_IMAGE_REQUEST]]".length, actionEnd).trim()
+            } else null
+            val reply = if (imageActionPrompt != null) {
+                (rawReply.substring(0, actionStart) + rawReply.substring(actionEnd + actionEndMarker.length)).trim()
+            } else rawReply
+
+            var imageBase64 = backendResult.optString("imageBase64")
+            var actionImageError = ""
+            if (!imageActionPrompt.isNullOrBlank()) {
+                try {
+                    imageBase64 = generateImageFromChatAction(
+                        imageActionPrompt,
+                        attachedReferenceImages,
+                        backendResult.optJSONObject("imageReference")
+                    )
+                } catch (error: Exception) {
+                    actionImageError = error.localizedMessage ?: "Unknown image generation error"
+                }
+            }
+            val hasGeneratedImage = backendResult.optBoolean("imageGeneration", false) ||
+                (!imageActionPrompt.isNullOrBlank() && actionImageError.isBlank())
 
             if (hasGeneratedImage && imageBase64.isNotBlank()) {
                 val visibleReply = reply.ifBlank {
@@ -1183,12 +1302,18 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                 }
             } else {
                 val imageError = backendResult.optString("imageError")
-                val finalReply = if (imageError.isNotBlank() && reply.isBlank()) {
-                    if (sinhala) "රූපය නිර්මාණය කිරීමට නොහැකි වුණා. නැවත උත්සාහ කරන්න."
-                    else "Image generation failed. Please try again."
-                } else {
-                    reply.ifBlank { "AI වෙතින් හිස් පිළිතුරක් ලැබුණි." }
+                val finalReply = when {
+                    actionImageError.isNotBlank() -> {
+                        if (sinhala) "රූපය නිර්මාණය කිරීමට නොහැකි වුණා: $actionImageError"
+                        else "Image generation failed: $actionImageError"
+                    }
+                    imageError.isNotBlank() && reply.isBlank() -> {
+                        if (sinhala) "රූපය නිර්මාණය කිරීමට නොහැකි වුණා. නැවත උත්සාහ කරන්න."
+                        else "Image generation failed. Please try again."
+                    }
+                    else -> reply.ifBlank { "AI වෙතින් හිස් පිළිතුරක් ලැබුණි." }
                 }
+                if (reply.isNotBlank() && actionImageError.isNotBlank()) chatMessages = chatMessages + reply
                 chatMessages = chatMessages + finalReply
             }
 
