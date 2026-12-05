@@ -107,6 +107,20 @@ jobs:
           "$BUILD_TOOLS/zipalign" -c -v 4 "$APK"
           sha256sum "$APK"
 
+      - name: Enable KVM for Android emulator
+        run: |
+          set -euo pipefail
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+            if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+              echo "KVM is available to the runner; use hardware-accelerated Android emulator."
+            else
+              echo "::warning::KVM device exists but is not accessible; emulator boot may be slow."
+            fi
+          else
+            echo "::warning::KVM device is not present on this runner."
+          fi
+
       - name: Install previous signed release and update to 1.5.5 on Android 15 emulator
         id: emulator_install_test
         uses: reactivecircus/android-emulator-runner@v2
