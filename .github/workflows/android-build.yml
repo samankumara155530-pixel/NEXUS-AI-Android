@@ -3,6 +3,12 @@
 name: Build NEXUS AI APK
 
 on:
+  push:
+    branches:
+      - feature/chat-only-home-menu-tools
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -64,6 +70,17 @@ jobs:
           NEXUS_KEY_ALIAS: ${{ secrets.NEXUS_KEY_ALIAS }}
           NEXUS_KEY_PASSWORD: ${{ secrets.NEXUS_KEY_PASSWORD }}
         run: gradle assembleRelease --stacktrace
+
+      - name: Validate APK package, version, and signature
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          unzip -t "$APK" >/dev/null
+          apksigner verify --verbose --print-certs "$APK"
+          aapt dump badging "$APK" > /tmp/nexus-badging.txt
+          grep -F "package: name='com.nexusai.app' versionCode='154' versionName='1.5.4'" /tmp/nexus-badging.txt
+          grep -F "sdkVersion:'26'" /tmp/nexus-badging.txt
+          echo "APK archive, package ID, version, min SDK, and signature validation passed."
 
       - name: Upload signed release APK
         uses: actions/upload-artifact@v4
