@@ -657,6 +657,8 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
         mutableStateOf(false)
     }
 
+    var menuExpanded by remember { mutableStateOf(false) }
+
     val chatState = rememberLazyListState()
 
     // SAVE THE ACTIVE CHAT AND THE ENCRYPTED CHAT HISTORY
@@ -1359,20 +1361,70 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
 
                     actions = {
 
-                        IconButton(
-                            onClick = {
-                                themeMode = if (dark) "light" else "dark"
+                        if (tab == Tab.CHAT) {
+                            IconButton(
+                                onClick = { showChatHistory = true },
+                                enabled = !isSending
+                            ) {
+                                Icon(
+                                    Icons.Default.History,
+                                    contentDescription = if (sinhala) "චැට් ඉතිහාසය" else "Chat history",
+                                    tint = NexusCyan
+                                )
                             }
-                        ) {
+                            IconButton(
+                                onClick = { startNewChat() },
+                                enabled = !isSending
+                            ) {
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = if (sinhala) "අලුත් චැට්" else "New chat",
+                                    tint = NexusCyan
+                                )
+                            }
+                        }
 
+                        IconButton(
+                            onClick = { themeMode = if (dark) "light" else "dark" }
+                        ) {
                             Icon(
-                                if (dark)
-                                    Icons.Default.LightMode
-                                else
-                                    Icons.Default.DarkMode,
+                                if (dark) Icons.Default.LightMode else Icons.Default.DarkMode,
                                 contentDescription = "Theme",
                                 tint = NexusCyan
                             )
+                        }
+
+                        Box {
+                            IconButton(onClick = { menuExpanded = true }) {
+                                Icon(
+                                    Icons.Default.Menu,
+                                    contentDescription = if (sinhala) "මෙනුව" else "Menu"
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false }
+                            ) {
+                                @Composable
+                                fun menuItem(target: Tab, label: String, icon: ImageVector) {
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        leadingIcon = { Icon(icon, contentDescription = null) },
+                                        onClick = {
+                                            tab = target
+                                            menuExpanded = false
+                                        }
+                                    )
+                                }
+                                menuItem(Tab.CHAT, if (sinhala) "චැට්" else "Chat", Icons.Default.Chat)
+                                menuItem(Tab.CREATE, if (sinhala) "රූප නිර්මාණ මැදිරිය" else "Image Studio", Icons.Default.AutoAwesome)
+                                menuItem(Tab.NOTES, if (sinhala) "සටහන්" else "Notes", Icons.Default.Notes)
+                                menuItem(Tab.SAVED, if (sinhala) "සුරැකි" else "Saved", Icons.Default.Bookmark)
+                                menuItem(Tab.MEMORY, if (sinhala) "මතකය" else "Memory", Icons.Default.Psychology)
+                                menuItem(Tab.TOOLS, if (sinhala) "මෙවලම්" else "Tools", Icons.Default.Build)
+                                menuItem(Tab.PROGRESS, if (sinhala) "ප්‍රගතිය" else "Progress", Icons.Default.Timeline)
+                                menuItem(Tab.SETTINGS, if (sinhala) "සැකසුම්" else "Settings", Icons.Default.Settings)
+                            }
                         }
                     },
 
@@ -1382,110 +1434,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                 )
             },
 
-            bottomBar = {
 
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    tonalElevation = 12.dp
-                ) {
-
-                    NavigationBarItem(
-                        selected = tab == Tab.CHAT,
-                        onClick = { tab = Tab.CHAT },
-                        icon = { Icon(Icons.Default.Chat, null) },
-                        label = {
-                            Text(if (sinhala) "චැට්" else "Chat", fontWeight = FontWeight.SemiBold)
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = NexusCyan,
-                            selectedTextColor = NexusCyan,
-                            indicatorColor = NexusBlue.copy(alpha = 0.22f),
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-
-                    NavigationBarItem(
-                        selected = tab == Tab.NOTES,
-                        onClick = { tab = Tab.NOTES },
-                        icon = { Icon(Icons.Default.Notes, null) },
-                        label = {
-                            Text(if (sinhala) "සටහන්" else "Notes", fontWeight = FontWeight.SemiBold)
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = NexusCyan,
-                            selectedTextColor = NexusCyan,
-                            indicatorColor = NexusBlue.copy(alpha = 0.22f),
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-
-                    NavigationBarItem(
-                        selected = tab == Tab.SAVED,
-                        onClick = { tab = Tab.SAVED },
-                        icon = { Icon(Icons.Default.Bookmark, null) },
-                        label = {
-                            Text(if (sinhala) "සුරැකි" else "Saved", fontWeight = FontWeight.SemiBold)
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = NexusCyan,
-                            selectedTextColor = NexusCyan,
-                            indicatorColor = NexusBlue.copy(alpha = 0.22f),
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-
-                    NavigationBarItem(
-                        selected = tab == Tab.MEMORY,
-                        onClick = { tab = Tab.MEMORY },
-                        icon = { Icon(Icons.Default.Psychology, null) },
-                        label = {
-                            Text(if (sinhala) "මතකය" else "Memory", fontWeight = FontWeight.SemiBold)
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = NexusCyan,
-                            selectedTextColor = NexusCyan,
-                            indicatorColor = NexusBlue.copy(alpha = 0.22f),
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-
-                    NavigationBarItem(
-                        selected = tab == Tab.TOOLS,
-                        onClick = { tab = Tab.TOOLS },
-                        icon = { Icon(Icons.Default.Build, null) },
-                        label = {
-                            Text(if (sinhala) "මෙවලම්" else "Tools", fontWeight = FontWeight.SemiBold)
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = NexusCyan,
-                            selectedTextColor = NexusCyan,
-                            indicatorColor = NexusBlue.copy(alpha = 0.22f),
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-
-                    NavigationBarItem(
-                        selected = tab == Tab.SETTINGS,
-                        onClick = { tab = Tab.SETTINGS },
-                        icon = { Icon(Icons.Default.Settings, null) },
-                        label = {
-                            Text(if (sinhala) "සැකසුම්" else "Settings", fontWeight = FontWeight.SemiBold)
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = NexusCyan,
-                            selectedTextColor = NexusCyan,
-                            indicatorColor = NexusBlue.copy(alpha = 0.22f),
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-                }
-            }
 
         ) { padding ->
 
@@ -1594,93 +1543,6 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                     // CHAT
 
                     Tab.CHAT -> {
-
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = Color.Transparent
-                            ),
-                            elevation = CardDefaults.cardElevation(8.dp)
-                        ) {
-
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                NexusBlue.copy(alpha = if (dark) 0.30f else 0.16f),
-                                                NexusPurple.copy(alpha = if (dark) 0.24f else 0.12f),
-                                                NexusCyan.copy(alpha = if (dark) 0.12f else 0.10f)
-                                            )
-                                        )
-                                    )
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-
-                                NexusLogo(54)
-
-                                Spacer(Modifier.width(14.dp))
-
-                                Column {
-
-                                    Text(
-                                        if (sinhala)
-                                            "NEXUS AI සහායකයා"
-                                        else
-                                            "NEXUS AI Assistant",
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.titleLarge
-                                    )
-
-                                    Spacer(Modifier.height(4.dp))
-
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-
-                                        Box(
-                                            Modifier
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFF39D98A))
-                                        )
-
-                                        Spacer(Modifier.width(6.dp))
-
-                                        Text(
-                                            if (sinhala)
-                                                "ඔබ වෙනුවෙන් සූදානම්"
-                                            else
-                                                "Ready to assist",
-                                            color = NexusCyan,
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(onClick = { showChatHistory = true }, enabled = !isSending, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.History, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (sinhala) "පැරණි චැට්" else "History")
-                            }
-                            Button(onClick = { startNewChat() }, enabled = !isSending, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.Add, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (sinhala) "අලුත් චැට්" else "New Chat")
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
 
                         LazyColumn(
                             modifier = Modifier
