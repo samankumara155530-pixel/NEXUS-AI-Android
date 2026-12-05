@@ -1031,40 +1031,28 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
         if (imagePrompt.length > 1900) throw IllegalStateException("Image prompt exceeds the 1900 character limit.")
 
         return withContext(Dispatchers.IO) {
-            var referenceBase64: String? = null
-            var referenceMimeType = "image/jpeg"
+            val referenceImagesBase64 = JSONArray()
+            val referenceImageMimeTypes = JSONArray()
+            val referenceImageRoles = JSONArray()
 
             if (attachedReferences.isNotEmpty()) {
-                val images = attachedReferences.take(3).map { it.third }
-                val tileSize = 500
-                val columns = if (images.size == 1) 1 else 2
-                val rows = (images.size + columns - 1) / columns
-                val sheet = Bitmap.createBitmap(columns * tileSize, rows * tileSize, Bitmap.Config.ARGB_8888)
-                val canvas = android.graphics.Canvas(sheet)
-                canvas.drawColor(android.graphics.Color.BLACK)
-                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
-                images.forEachIndexed { index, bitmap ->
-                    val col = index % columns
-                    val row = index / columns
-                    val areaLeft = col * tileSize + 10
-                    val areaTop = row * tileSize + 10
-                    val areaSize = tileSize - 20
-                    val scale = minOf(areaSize.toFloat() / bitmap.width, areaSize.toFloat() / bitmap.height)
-                    val width = (bitmap.width * scale).toInt().coerceAtLeast(1)
-                    val height = (bitmap.height * scale).toInt().coerceAtLeast(1)
-                    val left = areaLeft + (areaSize - width) / 2
-                    val top = areaTop + (areaSize - height) / 2
-                    canvas.drawBitmap(bitmap, null, android.graphics.Rect(left, top, left + width, top + height), paint)
-                }
-                referenceBase64 = java.io.ByteArrayOutputStream().use { output ->
-                    sheet.compress(Bitmap.CompressFormat.JPEG, 80, output)
-                    Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                attachedReferences.take(3).forEachIndexed { index, reference ->
+                    referenceImagesBase64.put(reference.first)
+                    referenceImageMimeTypes.put(reference.second)
+                    referenceImageRoles.put(
+                        when (index) {
+                            0 -> "primary real-world landmark and layout reference"
+                            1 -> "supporting architectural or geographic detail reference"
+                            else -> "additional supporting visual reference"
+                        }
+                    )
                 }
             } else {
                 val researchedImage = locationReference?.optString("imageBase64").orEmpty()
                 if (researchedImage.isNotBlank()) {
-                    referenceBase64 = researchedImage
-                    referenceMimeType = locationReference?.optString("mimeType", "image/jpeg") ?: "image/jpeg"
+                    referenceImagesBase64.put(researchedImage)
+                    referenceImageMimeTypes.put(locationReference?.optString("mimeType", "image/jpeg") ?: "image/jpeg")
+                    referenceImageRoles.put("location research factual landmark reference")
                 }
             }
 
@@ -1092,9 +1080,10 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                     .put("qualityGuidance", qualityGuidance)
                     .put("quality", imageQuality)
                     .apply {
-                        referenceBase64?.let {
-                            put("referenceImageBase64", it)
-                            put("referenceImageMimeType", referenceMimeType)
+                        if (referenceImagesBase64.length() > 0) {
+                            put("referenceImagesBase64", referenceImagesBase64)
+                            put("referenceImageMimeTypes", referenceImageMimeTypes)
+                            put("referenceImageRoles", referenceImageRoles)
                         }
                     }
                 connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
