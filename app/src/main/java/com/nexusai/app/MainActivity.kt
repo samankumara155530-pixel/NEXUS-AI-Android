@@ -882,7 +882,9 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                         sheet.compress(Bitmap.CompressFormat.JPEG, 82, output)
                         Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
                     }
-                    if (encoded.length > 2_900_000) throw IllegalStateException("Selected images are too large. Please choose fewer or smaller images.")
+                    if (separateReferencePayloads.sumOf { it.first.length } > 7_500_000) {
+                        throw IllegalStateException("Reference images are too large. Please choose fewer or smaller images.")
+                    }
                     referenceImageBase64 = encoded
                     referenceImagePayloads = separateReferencePayloads
                     referenceImagePreview = sheet
