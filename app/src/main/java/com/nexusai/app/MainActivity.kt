@@ -831,8 +831,9 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
         if (uris.isNotEmpty()) {
             scope.launch {
                 try {
-                    val selectedBitmaps = withContext(Dispatchers.IO) {
-                        uris.take(6).mapNotNull { uri ->
+                    if (uris.size > 4) Toast.makeText(context, if (sinhala) "පළමු රූප 4 පමණක් යවනු ඇත" else "Only the first 4 reference images will be sent", Toast.LENGTH_LONG).show()
+                val selectedBitmaps = withContext(Dispatchers.IO) {
+                        uris.take(4).mapNotNull { uri ->
                             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
                         }.map { loaded ->
                             val scale = minOf(480f / loaded.width, 480f / loaded.height, 1f)
@@ -843,8 +844,8 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                         }
                     }
                     if (selectedBitmaps.isEmpty()) throw IllegalStateException("Could not read selected images.")
-                    // FLUX image-to-image accepts one input image. Build a contact sheet
-                    // so the model can use up to six uploaded images as visual references.
+                    // Keep a contact sheet for the preview only; send each reference separately
+                    // because FLUX.2 Klein supports up to four distinct reference inputs.
                     val tileSize = 500
                     val gutter = 20
                     val columns = if (selectedBitmaps.size == 1) 1 else 2
