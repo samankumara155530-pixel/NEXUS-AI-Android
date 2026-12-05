@@ -832,7 +832,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
             scope.launch {
                 try {
                     if (uris.size > 4) Toast.makeText(context, if (sinhala) "පළමු රූප 4 පමණක් යවනු ඇත" else "Only the first 4 reference images will be sent", Toast.LENGTH_LONG).show()
-                val selectedBitmaps = withContext(Dispatchers.IO) {
+                    val selectedBitmaps = withContext(Dispatchers.IO) {
                         uris.take(4).mapNotNull { uri ->
                             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
                         }.map { loaded ->
