@@ -109,7 +109,6 @@ jobs:
 
       - name: Install previous signed release and update to 1.5.5 on Android 15 emulator
         id: emulator_install_test
-        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         env:
           GH_TOKEN: ${{ github.token }}
@@ -124,7 +123,7 @@ jobs:
             gh run download 47511529431 --repo samankumara155530-pixel/NEXUS-AI-Android --name NEXUS-AI-1.5.4-signed-release --dir "$RUNNER_TEMP/previous-release"
             test -s "$RUNNER_TEMP/previous-release/app-release.apk"
             adb install "$RUNNER_TEMP/previous-release/app-release.apk"
-            adb shell dumpsys package com.nexusai.app | grep -E "versionCode=18"
+            adb shell dumpsys package com.nexusai.app | grep -E "versionCode=24"
             adb install -r app/build/outputs/apk/release/app-release.apk
             adb shell dumpsys package com.nexusai.app | grep -E "versionCode=25"
             adb shell monkey -p com.nexusai.app 1
