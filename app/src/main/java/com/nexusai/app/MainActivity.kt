@@ -613,6 +613,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
 
     var imagePrompt by remember { mutableStateOf("") }
     var referenceImageBase64 by remember { mutableStateOf<String?>(null) }
+    var referenceImagePayloads by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var referenceImagePreview by remember { mutableStateOf<Bitmap?>(null) }
     var imageAspectRatio by remember { mutableStateOf("1:1") }
     var imageQuality by remember { mutableStateOf("high") }
@@ -867,17 +868,28 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                         val top = areaTop + (areaSize - drawHeight) / 2
                         canvas.drawBitmap(bitmap, null, android.graphics.Rect(left, top, left + drawWidth, top + drawHeight), paint)
                     }
+                    val separateReferencePayloads = selectedBitmaps.take(4).map { bitmap ->
+                        val bytes = java.io.ByteArrayOutputStream().use { output ->
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 80, output)
+                            output.toByteArray()
+                        }
+                        if (bytes.size > 800_000) {
+                            throw IllegalStateException("Each reference image must be under 800 KB after compression")
+                        }
+                        Base64.encodeToString(bytes, Base64.NO_WRAP) to "image/jpeg"
+                    }
                     val encoded = java.io.ByteArrayOutputStream().use { output ->
                         sheet.compress(Bitmap.CompressFormat.JPEG, 82, output)
                         Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
                     }
                     if (encoded.length > 2_900_000) throw IllegalStateException("Selected images are too large. Please choose fewer or smaller images.")
                     referenceImageBase64 = encoded
+                    referenceImagePayloads = separateReferencePayloads
                     referenceImagePreview = sheet
                     imageGenerationMessage = if (sinhala) {
-                        "${selectedBitmaps.size} Reference රූප සූදානම් (උපරිම 6)."
+                        "${separateReferencePayloads.size} Reference රූප වෙන වෙනම සූදානම් (උපරිම 4)."
                     } else {
-                        "${selectedBitmaps.size} reference images ready (up to 6)."
+                        "${separateReferencePayloads.size} reference images ready separately (up to 4)."
                     }
                 } catch (e: Exception) {
                     imageGenerationMessage = if (sinhala) "රූප කියවිය නොහැක: ${e.localizedMessage}" else "Could not read images: ${e.localizedMessage}"
@@ -1386,7 +1398,23 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                             .put("aspectRatio", imageAspectRatio)
                             .put("qualityGuidance", qualityGuidance)
                             .put("quality", imageQuality)
-                            .apply { referenceImageBase64?.let { put("referenceImageBase64", it) } }
+                            .apply {
+                                if (referenceImagePayloads.isNotEmpty()) {
+                                    put("referenceImagesBase64", JSONArray().apply {
+                                        referenceImagePayloads.forEach { put(it.first) }
+                                    })
+                                    put("referenceImageMimeTypes", JSONArray().apply {
+                                        referenceImagePayloads.forEach { put(it.second) }
+                                    })
+                                    put("referenceImageRoles", JSONArray().apply {
+                                        referenceImagePayloads.indices.forEach { index ->
+                                            put(if (index == 0) "primary layout/landmark reference" else "supporting visual reference")
+                                        }
+                                    })
+                                } else {
+                                    referenceImageBase64?.let { put("referenceImageBase64", it) }
+                                }
+                            }
                         connection.outputStream.use {
                             it.write(body.toString().toByteArray(Charsets.UTF_8))
                         }
@@ -2105,6 +2133,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                                     )
                                     IconButton(onClick = {
                                         referenceImageBase64 = null
+                                        referenceImagePayloads = emptyList()
                                         referenceImagePreview = null
                                     }) { Icon(Icons.Default.Close, contentDescription = "Remove image") }
                                 }
@@ -2392,6 +2421,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                                         Text(if (sinhala) "තෝරාගත් Reference රූප සියල්ල එකට භාවිතා කරයි" else "All selected reference images will guide generation", modifier = Modifier.weight(1f))
                                         IconButton(onClick = {
                                             referenceImageBase64 = null
+                                        referenceImagePayloads = emptyList()
                                             referenceImagePreview = null
                                         }) { Icon(Icons.Default.Close, contentDescription = "Remove image") }
                                     }
