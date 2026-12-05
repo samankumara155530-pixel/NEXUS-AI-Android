@@ -136,10 +136,9 @@ jobs:
           disable-linux-hw-accel: false
           script: |
             set -euo pipefail
-            BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
             gh run download 47511529431 --repo samankumara155530-pixel/NEXUS-AI-Android --name NEXUS-AI-1.5.4-signed-release --dir "$RUNNER_TEMP/previous-release"
             test -s "$RUNNER_TEMP/previous-release/app-release.apk"
-            PREVIOUS_BADGING="$("$BUILD_TOOLS/aapt" dump badging "$RUNNER_TEMP/previous-release/app-release.apk")"
+            PREVIOUS_BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/previous-release/app-release.apk")"
             printf '%s\n' "$PREVIOUS_BADGING" | grep -F "package: name='com.nexusai.app'"
             PREVIOUS_VERSION_CODE="$(printf '%s\n' "$PREVIOUS_BADGING" | sed -n "s/^package:.*versionCode='\\([0-9]*\\)'.*/\\1/p")"
             test -n "$PREVIOUS_VERSION_CODE"
