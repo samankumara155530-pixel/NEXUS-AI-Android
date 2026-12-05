@@ -1268,125 +1268,105 @@ internal fun NexusApp(accessToken: String) {
                             }
                         }
 
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
 
-                        OutlinedTextField(
-                            value = prompt,
-                            onValueChange = {
-                                prompt = it
-                            },
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 140.dp),
-                            minLines = 1,
-                            maxLines = 5,
-                            placeholder = {
-                                Text(
-                                    if (sinhala)
-                                        "NEXUS වෙත පණිවිඩයක් ලියන්න..."
-                                    else
-                                        "Message NEXUS..."
+                                .background(
+                                    MaterialTheme.colorScheme.surface,
+                                    RoundedCornerShape(26.dp)
                                 )
-                            },
-                            shape = RoundedCornerShape(20.dp),
-                            trailingIcon = {
-
-                                IconButton(
-                                    onClick = {
-
-                                        try {
-
-                                            val intent = Intent(
-                                                RecognizerIntent.ACTION_RECOGNIZE_SPEECH
-                                            ).apply {
-
-                                                putExtra(
-                                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                                )
-
-                                                putExtra(
-                                                    RecognizerIntent.EXTRA_LANGUAGE,
-                                                    if (sinhala) "si-LK" else "en-US"
-                                                )
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            OutlinedTextField(
+                                value = prompt,
+                                onValueChange = { prompt = it },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(max = 120.dp),
+                                minLines = 1,
+                                maxLines = 4,
+                                placeholder = {
+                                    Text(
+                                        if (sinhala)
+                                            "NEXUS වෙත පණිවිඩයක් ලියන්න..."
+                                        else
+                                            "Message NEXUS..."
+                                    )
+                                },
+                                shape = RoundedCornerShape(24.dp),
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = {
+                                            try {
+                                                val intent = Intent(
+                                                    RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+                                                ).apply {
+                                                    putExtra(
+                                                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                                    )
+                                                    putExtra(
+                                                        RecognizerIntent.EXTRA_LANGUAGE,
+                                                        if (sinhala) "si-LK" else "en-US"
+                                                    )
+                                                }
+                                                voiceLauncher.launch(intent)
+                                            } catch (_: Exception) {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Voice input unavailable.",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
                                             }
-
-                                            voiceLauncher.launch(intent)
-
-                                        } catch (_: Exception) {
-
-                                            Toast.makeText(
-                                                context,
-                                                "Voice input unavailable.",
-                                                Toast.LENGTH_LONG
-                                            ).show()
                                         }
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Mic,
+                                            contentDescription = if (sinhala) "හඬ" else "Voice",
+                                            tint = NexusCyan
+                                        )
                                     }
-                                ) {
+                                }
+                            )
 
+                            Spacer(Modifier.width(4.dp))
+
+                            IconButton(
+                                onClick = { sendMessage() },
+                                enabled = prompt.isNotBlank() && !isSending,
+                                modifier = Modifier
+                                    .padding(bottom = 4.dp)
+                                    .size(48.dp)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            if (prompt.isNotBlank() && !isSending)
+                                                listOf(NexusBlue, NexusPurple, NexusCyan)
+                                            else
+                                                listOf(
+                                                    NexusBlue.copy(alpha = 0.38f),
+                                                    NexusPurple.copy(alpha = 0.38f)
+                                                )
+                                        ),
+                                        CircleShape
+                                    )
+                            ) {
+                                if (isSending) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color.White
+                                    )
+                                } else {
                                     Icon(
-                                        Icons.Default.Mic,
-                                        null,
-                                        tint = NexusCyan
+                                        Icons.Default.Send,
+                                        contentDescription = if (sinhala) "යවන්න" else "Send",
+                                        tint = Color.White
                                     )
                                 }
                             }
-                        )
-
-                        Spacer(Modifier.height(9.dp))
-
-                        Button(
-                            onClick = {
-                                sendMessage()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        if (prompt.isNotBlank() && !isSending)
-                                            listOf(NexusBlue, NexusPurple, NexusCyan)
-                                        else
-                                            listOf(
-                                                NexusBlue.copy(alpha = 0.38f),
-                                                NexusPurple.copy(alpha = 0.38f)
-                                            )
-                                    ),
-                                    RoundedCornerShape(18.dp)
-                                ),
-                            enabled = prompt.isNotBlank() && !isSending,
-                            shape = RoundedCornerShape(18.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.Transparent,
-                                contentColor = Color.White,
-                                disabledContainerColor = Color.Transparent,
-                                disabledContentColor = Color.White.copy(alpha = 0.75f)
-                            ),
-                            elevation = ButtonDefaults.buttonElevation(
-                                defaultElevation = 0.dp,
-                                pressedElevation = 0.dp
-                            )
-                        ) {
-
-                            if (isSending) {
-
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Color.White
-                                )
-
-                                Spacer(Modifier.width(8.dp))
-                            }
-
-                            Icon(Icons.Default.Send, null)
-
-                            Spacer(Modifier.width(8.dp))
-
-                            Text(
-                                if (sinhala) "යවන්න" else "Send",
-                                fontWeight = FontWeight.Bold
-                            )
                         }
                     }
 
