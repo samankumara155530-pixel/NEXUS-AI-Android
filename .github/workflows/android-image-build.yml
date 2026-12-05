@@ -133,7 +133,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          disable-linux-hardware-acceleration: false
+          disable-linux-hw-accel: false
           script: |
             set -euo pipefail
             gh run download 47511529431 --repo samankumara155530-pixel/NEXUS-AI-Android --name NEXUS-AI-1.5.4-signed-release --dir "$RUNNER_TEMP/previous-release"
