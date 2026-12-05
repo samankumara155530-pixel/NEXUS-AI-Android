@@ -135,21 +135,7 @@ jobs:
           disable-animations: true
           disable-linux-hw-accel: false
           script: |
-            set -euo pipefail
-            gh run download 47511529431 --repo samankumara155530-pixel/NEXUS-AI-Android --name NEXUS-AI-1.5.4-signed-release --dir "$RUNNER_TEMP/previous-release"
-            test -s "$RUNNER_TEMP/previous-release/app-release.apk"
-            PREVIOUS_BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/previous-release/app-release.apk")"
-            printf '%s\n' "$PREVIOUS_BADGING" | grep -F "package: name='com.nexusai.app'"
-            PREVIOUS_VERSION_CODE="$(printf '%s\n' "$PREVIOUS_BADGING" | sed -n "s/^package:.*versionCode='\\([0-9]*\\)'.*/\\1/p")"
-            test -n "$PREVIOUS_VERSION_CODE"
-            test "$PREVIOUS_VERSION_CODE" -lt 25
-            adb install "$RUNNER_TEMP/previous-release/app-release.apk"
-            INSTALLED_PREVIOUS_CODE="$(adb shell dumpsys package com.nexusai.app | grep -m1 -oE 'versionCode=[0-9]+' | cut -d= -f2)"
-            test "$INSTALLED_PREVIOUS_CODE" = "$PREVIOUS_VERSION_CODE"
-            adb install -r app/build/outputs/apk/release/app-release.apk
-            INSTALLED_UPDATED_CODE="$(adb shell dumpsys package com.nexusai.app | grep -m1 -oE 'versionCode=[0-9]+' | cut -d= -f2)"
-            test "$INSTALLED_UPDATED_CODE" = "25"
-            adb shell monkey -p com.nexusai.app 1
+            set -euo pipefail; gh run download 47511529431 --repo samankumara155530-pixel/NEXUS-AI-Android --name NEXUS-AI-1.5.4-signed-release --dir "$RUNNER_TEMP/previous-release"; test -s "$RUNNER_TEMP/previous-release/app-release.apk"; PREVIOUS_BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/previous-release/app-release.apk")"; printf '%s\n' "$PREVIOUS_BADGING" | grep -F "package: name='com.nexusai.app'"; PREVIOUS_VERSION_CODE="$(printf '%s\n' "$PREVIOUS_BADGING" | sed -n "s/^package:.*versionCode='\\([0-9]*\\)'.*/\\1/p")"; test -n "$PREVIOUS_VERSION_CODE"; test "$PREVIOUS_VERSION_CODE" -lt 25; adb install "$RUNNER_TEMP/previous-release/app-release.apk"; INSTALLED_PREVIOUS_CODE="$(adb shell dumpsys package com.nexusai.app | grep -m1 -oE 'versionCode=[0-9]+' | cut -d= -f2)"; test "$INSTALLED_PREVIOUS_CODE" = "$PREVIOUS_VERSION_CODE"; adb install -r app/build/outputs/apk/release/app-release.apk; INSTALLED_UPDATED_CODE="$(adb shell dumpsys package com.nexusai.app | grep -m1 -oE 'versionCode=[0-9]+' | cut -d= -f2)"; test "$INSTALLED_UPDATED_CODE" = "25"; adb shell monkey -p com.nexusai.app 1
 
       - name: Upload signed release APK
         uses: actions/upload-artifact@v4
