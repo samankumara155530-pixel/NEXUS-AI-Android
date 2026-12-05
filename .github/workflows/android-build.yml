@@ -76,8 +76,9 @@ jobs:
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           unzip -t "$APK" >/dev/null
-          apksigner verify --verbose --print-certs "$APK"
-          aapt dump badging "$APK" > /tmp/nexus-badging.txt
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          "$BUILD_TOOLS/aapt" dump badging "$APK" > /tmp/nexus-badging.txt
           grep -F "package: name='com.nexusai.app' versionCode='154' versionName='1.5.4'" /tmp/nexus-badging.txt
           grep -F "sdkVersion:'26'" /tmp/nexus-badging.txt
           echo "APK archive, package ID, version, min SDK, and signature validation passed."
