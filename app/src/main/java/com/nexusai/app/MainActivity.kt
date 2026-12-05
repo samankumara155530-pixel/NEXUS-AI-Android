@@ -661,6 +661,46 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
 
     val chatState = rememberLazyListState()
 
+    var chatReferenceImages by remember { mutableStateOf<List<Triple<String, String, Bitmap>>>(emptyList()) }
+
+    val chatReferencePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                try {
+                    val encodedImages = withContext(Dispatchers.IO) {
+                        uris.take(3).map { uri ->
+                            val original = context.contentResolver.openInputStream(uri)?.use {
+                                BitmapFactory.decodeStream(it)
+                            } ?: throw IllegalStateException("Could not read selected image")
+                            val scale = minOf(510f / original.width, 510f / original.height, 1f)
+                            val resized = if (scale < 1f) Bitmap.createScaledBitmap(
+                                original, (original.width * scale).toInt().coerceAtLeast(1),
+                                (original.height * scale).toInt().coerceAtLeast(1), true
+                            ) else original
+                            val imageFormat = if (original.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                            val imageMimeType = if (imageFormat == Bitmap.CompressFormat.PNG) "image/png" else "image/jpeg"
+                            val bytes = java.io.ByteArrayOutputStream().use { output ->
+                                if (imageFormat == Bitmap.CompressFormat.PNG) resized.compress(imageFormat, 100, output)
+                                else resized.compress(imageFormat, 76, output)
+                                output.toByteArray()
+                            }
+                            if (bytes.size > 800_000) throw IllegalStateException("Each reference image must be under 800 KB after compression")
+                            Triple(Base64.encodeToString(bytes, Base64.NO_WRAP), imageMimeType, resized)
+                        }
+                    }
+                    chatReferenceImages = encodedImages
+                    if (uris.size > 3) Toast.makeText(context, if (sinhala) "පළමු රූප 3 පමණක් අමුණා ඇත" else "Only the first 3 reference images were attached", Toast.LENGTH_LONG).show()
+                } catch (error: Exception) {
+                    Toast.makeText(context, "Image attach failed: ${error.localizedMessage ?: "Unknown error"}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+
+
     // SAVE THE ACTIVE CHAT AND THE ENCRYPTED CHAT HISTORY
 
     LaunchedEffect(chatMessages, currentChatId) {
@@ -953,19 +993,102 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
 
     // SEND CHAT
 
+    suspend fun generateImageFromChatAction(
+        imagePrompt: String,
+        attachedReferences: List<Triple<String, String, Bitmap>>,
+        locationReference: JSONObject?
+    ): String {
+        if (imagePrompt.isBlank()) throw IllegalStateException("Image prompt was empty.")
+        if (imagePrompt.length > 1900) throw IllegalStateException("Image prompt exceeds the 1900 character limit.")
+
+        return withContext(Dispatchers.IO) {
+            val referenceImagesBase64 = JSONArray()
+            val referenceImageMimeTypes = JSONArray()
+            val referenceImageRoles = JSONArray()
+
+            if (attachedReferences.isNotEmpty()) {
+                attachedReferences.take(3).forEachIndexed { index, reference ->
+                    referenceImagesBase64.put(reference.first)
+                    referenceImageMimeTypes.put(reference.second)
+                    referenceImageRoles.put(
+                        when (index) {
+                            0 -> "primary real-world landmark and layout reference"
+                            1 -> "supporting architectural or geographic detail reference"
+                            else -> "additional supporting visual reference"
+                        }
+                    )
+                }
+            } else {
+                val researchedImage = locationReference?.optString("imageBase64").orEmpty()
+                if (researchedImage.isNotBlank()) {
+                    referenceImagesBase64.put(researchedImage)
+                    referenceImageMimeTypes.put(locationReference?.optString("mimeType", "image/jpeg") ?: "image/jpeg")
+                    referenceImageRoles.put("location research factual landmark reference")
+                }
+            }
+
+            val connection = (URL(BuildConfig.BACKEND_BASE_URL + "/generate-image")
+                .openConnection() as HttpURLConnection)
+            try {
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 20000
+                connection.readTimeout = 100000
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                connection.setRequestProperty("Accept", "application/json")
+                connection.setRequestProperty(
+                    "Authorization",
+                    "Bearer ${NexusAuthManager.refreshAccessToken(context, accessToken)}"
+                )
+                val qualityGuidance = when (imageQuality) {
+                    "high" -> "High detail, intricate textures, refined lighting, carefully rendered details."
+                    "cinematic" -> "Premium cinematic visual quality, dramatic professional lighting, rich composition, highly refined details."
+                    else -> "Balanced clean image quality with clear subject and natural details."
+                }
+                val body = JSONObject()
+                    .put("prompt", imagePrompt)
+                    .put("aspectRatio", imageAspectRatio)
+                    .put("qualityGuidance", qualityGuidance)
+                    .put("quality", imageQuality)
+                    .apply {
+                        if (referenceImagesBase64.length() > 0) {
+                            put("referenceImagesBase64", referenceImagesBase64)
+                            put("referenceImageMimeTypes", referenceImageMimeTypes)
+                            put("referenceImageRoles", referenceImageRoles)
+                        }
+                    }
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) {
+                    val error = try { JSONObject(responseText).optString("error") } catch (_: Exception) { "" }
+                    throw IllegalStateException(error.ifBlank { "HTTP $code" })
+                }
+                val json = JSONObject(responseText)
+                if (!json.optBoolean("success", false)) {
+                    throw IllegalStateException(json.optString("error").ifBlank { "Image generation failed." })
+                }
+                json.optString("imageBase64").takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Image data was empty.")
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    // SEND CHAT
+
     fun sendMessage() {
 
         val userText = prompt.trim()
 
-        if (userText.isEmpty() || isSending) {
-            return
-        }
-
-        // Capture previous history before adding current message.
-        // This prevents sending the current message twice.
+        if (userText.isEmpty() || isSending) return
 
         val previousHistory = chatMessages.toList()
         val memorySnapshot = memories.toList()
+        val attachedReferenceImages = chatReferenceImages.toList()
+        chatReferenceImages = emptyList()
 
         chatMessages = chatMessages +
             ((if (sinhala) "ඔබ: " else "You: ") + userText)
@@ -974,136 +1097,191 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
         isSending = true
 
         scope.launch {
-
-            val reply = withContext(Dispatchers.IO) {
-
+            val backendResult = withContext(Dispatchers.IO) {
                 var connection: HttpURLConnection? = null
-
                 try {
-
-                    connection =
-                        (URL(BACKEND_URL)
-                            .openConnection() as HttpURLConnection)
-                            .apply {
-
-                                requestMethod = "POST"
-                                connectTimeout = 20000
-                                readTimeout = 30000
-                                doOutput = true
-
-                                setRequestProperty(
-                                    "Content-Type",
-                                    "application/json; charset=utf-8"
-                                )
-
-                                setRequestProperty(
-                                    "Accept",
-                                    "application/json"
-                                )
-
-                                setRequestProperty(
-                                    "Authorization",
-                                    "Bearer ${NexusAuthManager.refreshAccessToken(context, accessToken)}"
-                                )
-                            }
-
-                    val memoryArray = JSONArray()
-
-                    memorySnapshot
-                        .take(30)
-                        .forEach {
-                            memoryArray.put(it.take(500))
-                        }
-
-                    val historyArray = JSONArray()
-
-                    previousHistory
-                        .takeLast(12)
-                        .forEach { item ->
-
-                            val isUser =
-                                item.startsWith("ඔබ: ") ||
-                                    item.startsWith("You: ")
-
-                            val text = item
-                                .removePrefix("ඔබ: ")
-                                .removePrefix("You: ")
-
-                            historyArray.put(
-                                JSONObject()
-                                    .put(
-                                        "role",
-                                        if (isUser) "user" else "model"
-                                    )
-                                    .put("text", text)
-                            )
-                        }
-
-                    val body = JSONObject()
-                        .put("message", userText)
-                        .put("memory", memoryArray)
-                        .put("history", historyArray)
-                        .toString()
-
-                    connection.outputStream.use {
-                        it.write(
-                            body.toByteArray(Charsets.UTF_8)
+                    connection = (URL(BACKEND_URL).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 20000
+                        // The backend may run Gemini and then Cloudflare FLUX before returning the chat response.
+                        readTimeout = 150000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        setRequestProperty("Accept", "application/json")
+                        setRequestProperty(
+                            "Authorization",
+                            "Bearer ${NexusAuthManager.refreshAccessToken(context, accessToken)}"
                         )
                     }
 
-                    val code = connection.responseCode
+                    val memoryArray = JSONArray()
+                    memorySnapshot.take(30).forEach { memoryArray.put(it.take(500)) }
 
-                    val stream = if (code in 200..299) {
-                        connection.inputStream
-                    } else {
-                        connection.errorStream
+                    val historyArray = JSONArray()
+                    previousHistory.takeLast(12).forEach { item ->
+                        val isUser = item.startsWith("ඔබ: ") || item.startsWith("You: ")
+                        // Do not send private local image paths back to the backend.
+                        val text = item.substringBefore(CHAT_IMAGE_FILE_MARKER)
+                            .removePrefix("ඔබ: ")
+                            .removePrefix("You: ")
+                            .trim()
+                        historyArray.put(
+                            JSONObject()
+                                .put("role", if (isUser) "user" else "model")
+                                .put("text", text)
+                        )
                     }
 
-                    val response = stream
-                        ?.bufferedReader()
-                        ?.use { it.readText() }
-                        .orEmpty()
+                    val previousImageEditIntent = Regex("(?i)\\b(edit|change|modify|remove|add|replace|transform|retouch|make|create|style|enhance|improve|turn|upscale|brand|branding|logo|apply|overlay|put|place|this image|that image)\\b").containsMatchIn(userText) ||
+                        listOf("මේ රූපය", "මේක", "මෙහි", "වෙනස්", "එකතු", "දාන්න", "අයින්", "ඉවත්", "කරන්න", "කරලා", "වගේ", "තව", "ලෝගෝ", "ලාංඡනය", "බ්‍රෑන්ඩ්", "බ්‍රෑන්ඩින්", "යොදන්න", "අලංකාර").any { userText.contains(it, ignoreCase = true) }
+                    val previousImagePath = if (previousImageEditIntent) {
+                        previousHistory.lastOrNull { it.contains(CHAT_IMAGE_FILE_MARKER) }
+                            ?.substringAfter(CHAT_IMAGE_FILE_MARKER)?.trim().orEmpty()
+                    } else ""
+                    val previousImageBase64 = if (previousImagePath.isNotBlank()) {
+                        val previousImageFile = java.io.File(previousImagePath)
+                        if (previousImageFile.isFile && previousImageFile.length() > 0L) {
+                            val original = BitmapFactory.decodeFile(previousImagePath)
+                            if (original != null) {
+                                val scale = minOf(510f / original.width, 510f / original.height, 1f)
+                                val resized = if (scale < 1f) Bitmap.createScaledBitmap(
+                                    original, (original.width * scale).toInt().coerceAtLeast(1),
+                                    (original.height * scale).toInt().coerceAtLeast(1), true
+                                ) else original
+                                java.io.ByteArrayOutputStream().use { output ->
+                                    resized.compress(Bitmap.CompressFormat.JPEG, 72, output)
+                                    val bytes = output.toByteArray()
+                                    if (bytes.size <= 700_000) Base64.encodeToString(bytes, Base64.NO_WRAP) else null
+                                }
+                            } else null
+                        } else null
+                    } else null
+                    val baseImageBase64 = previousImageBase64
+                    val referenceImageArray = JSONArray()
+                    attachedReferenceImages.forEach { (encoded, mimeType, _) ->
+                        referenceImageArray.put(JSONObject().put("base64", encoded).put("mimeType", mimeType))
+                    }
+
+                    val bodyJson = JSONObject()
+                        .put("message", userText)
+                        .put("memory", memoryArray)
+                        .put("history", historyArray)
+                        .put("imageAspectRatio", imageAspectRatio)
+                        .put("imageQuality", imageQuality)
+                    if (!baseImageBase64.isNullOrBlank()) {
+                        bodyJson.put("baseImageBase64", baseImageBase64)
+                        bodyJson.put("baseImageMimeType", "image/jpeg")
+                    }
+                    if (referenceImageArray.length() > 0) {
+                        bodyJson.put("referenceImages", referenceImageArray)
+                    }
+                    val body = bodyJson.toString()
+
+                    connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+
+                    val code = connection.responseCode
+                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
 
                     if (code in 200..299) {
-
                         try {
-
-                            val json = JSONObject(response)
-
-                            val answer = json.optString("reply", json.optString("response", ""))
-                            val imageBase64 = json.optString("imageBase64")
-                            val imageMarker = if (json.optBoolean("imageGeneration") && imageBase64.isNotBlank()) {
-                                "\\n" + CHAT_IMAGE_FILE_MARKER + saveGeneratedChatImage(context, imageBase64)
-                            } else ""
-                            if (answer.isNotBlank()) answer + imageMarker else response.ifBlank { "AI වෙතින් හිස් පිළිතුරක් ලැබුණි." }
-
+                            JSONObject(response)
                         } catch (_: Exception) {
-
-                            response.ifBlank {
-                                "AI වෙතින් වලංගු පිළිතුරක් ලැබුණේ නැහැ."
-                            }
+                            JSONObject().put(
+                                "reply",
+                                response.ifBlank { "AI වෙතින් වලංගු පිළිතුරක් ලැබුණේ නැහැ." }
+                            )
                         }
-
                     } else {
-
-                        "AI සේවාවේ දෝෂයක්: $code\n$response"
+                        JSONObject().put("reply", "AI සේවාවේ දෝෂයක්: $code\n$response")
                     }
-
                 } catch (e: Exception) {
-
-                    "සම්බන්ධතාවය අසාර්ථකයි: " +
-                        (e.localizedMessage ?: "නොදන්නා දෝෂයක්")
-
+                    JSONObject().put(
+                        "reply",
+                        "සම්බන්ධතාවය අසාර්ථකයි: " +
+                            (e.localizedMessage ?: "නොදන්නා දෝෂයක්")
+                    )
                 } finally {
-
                     connection?.disconnect()
                 }
             }
 
-            chatMessages = chatMessages + reply
+            val rawReply = backendResult.optString("reply", backendResult.optString("response", ""))
+            val actionStart = rawReply.indexOf("[[NEXUS_IMAGE_REQUEST]]")
+            val actionEndMarker = "[[/NEXUS_IMAGE_REQUEST]]"
+            val actionEnd = if (actionStart >= 0) rawReply.indexOf(actionEndMarker, actionStart) else -1
+            val imageActionPrompt = if (actionStart >= 0 && actionEnd > actionStart) {
+                rawReply.substring(actionStart + "[[NEXUS_IMAGE_REQUEST]]".length, actionEnd).trim()
+            } else null
+            val reply = if (imageActionPrompt != null) {
+                (rawReply.substring(0, actionStart) + rawReply.substring(actionEnd + actionEndMarker.length)).trim()
+            } else rawReply
+
+            var imageBase64 = backendResult.optString("imageBase64")
+            var actionImageError = ""
+            if (!imageActionPrompt.isNullOrBlank()) {
+                try {
+                    imageBase64 = generateImageFromChatAction(
+                        imageActionPrompt,
+                        attachedReferenceImages,
+                        backendResult.optJSONObject("imageReference")
+                    )
+                } catch (error: Exception) {
+                    actionImageError = error.localizedMessage ?: "Unknown image generation error"
+                }
+            }
+            val hasGeneratedImage = backendResult.optBoolean("imageGeneration", false) ||
+                (!imageActionPrompt.isNullOrBlank() && actionImageError.isBlank())
+
+            if (hasGeneratedImage && imageBase64.isNotBlank()) {
+                val visibleReply = reply.ifBlank {
+                    if (sinhala) "ඔබ ඉල්ලූ රූපය නිර්මාණය කළා." else "Your image was generated."
+                }
+                chatMessages = chatMessages + visibleReply
+
+                try {
+                    val imagePath = withContext(Dispatchers.IO) {
+                        saveGeneratedChatImage(context, imageBase64)
+                    }
+                    val imageReference = backendResult.optJSONObject("imageReference")
+                    val attribution = listOf(
+                        imageReference?.optString("title").orEmpty(),
+                        imageReference?.optString("license").orEmpty(),
+                        imageReference?.optString("artist").orEmpty(),
+                        imageReference?.optString("pageUrl").orEmpty()
+                    ).filter { it.isNotBlank() }.joinToString(" · ")
+                    val imageMessage = (if (attribution.isNotBlank()) "Reference: $attribution\n" else "") +
+                        CHAT_IMAGE_FILE_MARKER + imagePath
+                    chatMessages = chatMessages + imageMessage
+                } catch (error: Exception) {
+                    chatMessages = chatMessages + if (sinhala) {
+                        "නිර්මාණය කළ රූපය සුරැකීමට නොහැකි වුණා: ${error.localizedMessage ?: "නොදන්නා දෝෂයක්"}"
+                    } else {
+                        "Could not save the generated image: ${error.localizedMessage ?: "Unknown error"}"
+                    }
+                }
+            } else {
+                val imageError = backendResult.optString("imageError")
+                val finalReply = when {
+                    actionImageError.isNotBlank() -> {
+                        if (sinhala) "රූපය නිර්මාණය කිරීමට නොහැකි වුණා: $actionImageError"
+                        else "Image generation failed: $actionImageError"
+                    }
+                    imageError.isNotBlank() && reply.isBlank() -> {
+                        if (sinhala) "රූපය නිර්මාණය කිරීමට නොහැකි වුණා. නැවත උත්සාහ කරන්න."
+                        else "Image generation failed. Please try again."
+                    }
+                    else -> reply.ifBlank { "AI වෙතින් හිස් පිළිතුරක් ලැබුණි." }
+                }
+                if (reply.isNotBlank() && actionImageError.isNotBlank()) chatMessages = chatMessages + reply
+                chatMessages = chatMessages + finalReply
+            }
+
             isSending = false
         }
     }
+
+
 
     fun refreshImageUsage() {
         if (isLoadingImageUsage) return
@@ -1761,6 +1939,39 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                                         referenceImageBase64 = null
                                         referenceImagePreview = null
                                     }) { Icon(Icons.Default.Close, contentDescription = "Remove image") }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { chatReferencePicker.launch("image/*") },
+                                enabled = !isSending
+                            ) {
+                                Icon(Icons.Default.PhotoLibrary, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (sinhala) "ලාංඡනය / යොමු රූපය" else "Logo / reference")
+                            }
+                            chatReferenceImages.forEachIndexed { index, reference ->
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Image(
+                                        bitmap = reference.third.asImageBitmap(),
+                                        contentDescription = if (sinhala) "යොමු රූපය" else "Reference image",
+                                        modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)),
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            chatReferenceImages = chatReferenceImages.filterIndexed { itemIndex, _ -> itemIndex != index }
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = if (sinhala) "ඉවත් කරන්න" else "Remove")
+                                    }
                                 }
                             }
                         }
