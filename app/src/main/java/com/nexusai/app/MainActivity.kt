@@ -1988,6 +1988,8 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                                         }
                                     }
                                 }
+                                ProviderUsageCard(accessToken = accessToken, sinhala = sinhala)
+
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.AutoAwesome, null, tint = NexusCyan, modifier = Modifier.size(28.dp))
                                     Spacer(Modifier.width(10.dp))
