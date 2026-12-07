@@ -195,9 +195,9 @@ internal fun ProviderUsageCard(
 
                 Text(
                     if (sinhala) {
-                        "Gemini ගණන් NEXUS backend හරහා ගිය requests පමණයි; Google quota එකේ සජීවී ඉතිරි ප්‍රමාණය නොවේ. Cloudflare Neurons meter එක වෙනමම පවතී."
+                        "Gemini ගණන් NEXUS chat attempts පමණයි; embeddings සහ වෙනත් clients ඇතුළත් නොවේ. මෙය Google quota එකේ සජීවී ඉතිරි ප්‍රමාණය නොවේ. Cloudflare Neurons meter එක වෙනමම පවතී."
                     } else {
-                        "Gemini counts are NEXUS backend requests, not live provider-wide remaining quota. Cloudflare Neurons meter remains separate and unchanged."
+                        "Gemini counts are NEXUS chat attempts only; embeddings and other clients are excluded. This is not live provider-wide remaining quota. Cloudflare Neurons meter remains separate and unchanged."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
