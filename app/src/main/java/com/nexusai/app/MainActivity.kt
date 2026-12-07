@@ -1706,6 +1706,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                         )
                     )
                     .padding(padding)
+                    .then(if (tab == Tab.CHAT) Modifier.imePadding() else Modifier)
                     .padding(
                         horizontal = 14.dp,
                         vertical = 12.dp
@@ -1986,7 +1987,7 @@ internal fun NexusApp(accessToken: String, onLogout: () -> Unit) {
                                 .fillMaxWidth()
                                 .heightIn(max = 140.dp),
                             minLines = 1,
-                            maxLines = 5,
+                            maxLines = Int.MAX_VALUE,
                             placeholder = {
                                 Text(
                                     if (sinhala)
