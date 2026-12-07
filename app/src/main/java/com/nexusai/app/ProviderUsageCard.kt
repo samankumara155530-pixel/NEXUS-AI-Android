@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -100,8 +102,7 @@ internal fun ProviderUsageCard(
         shape = RoundedCornerShape(18.dp)
     ) {
         Column(
-            modifier = androidx.compose.ui.Modifier
-                .androidx.compose.foundation.layout.padding(14.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -174,13 +175,13 @@ internal fun ProviderUsageCard(
                     val remaining = openrouter.optDouble("limitRemainingUsd", -1.0)
                     if (dailySpend >= 0.0) {
                         Text(
-                            String.format(Locale.US, "Key usage today: $%.4f", dailySpend),
+                            String.format(Locale.US, "Key usage today: \\$%.4f", dailySpend),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                     if (remaining >= 0.0) {
                         Text(
-                            String.format(Locale.US, "Key limit remaining: $%.4f", remaining),
+                            String.format(Locale.US, "Key limit remaining: \\$%.4f", remaining),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
