@@ -120,9 +120,16 @@ internal fun ProviderUsageCard(
 
             val result = usage
             if (result == null) {
+                val errorText = when (error) {
+                    "PROVIDER_USAGE_MONITOR_DISABLED" ->
+                        if (sinhala) "Provider usage monitor එක තවම සක්‍රීය කර නැහැ." else "Provider usage monitor is not enabled yet."
+                    "PROVIDER_USAGE_TRACKING_NOT_READY" ->
+                        if (sinhala) "Usage tracking සඳහා database migration එක තවම සකස් කර නැහැ." else "Usage tracking database migration is not ready yet."
+                    else -> if (error.isNotBlank()) "Usage unavailable: $error"
+                        else if (sinhala) "Usage දත්ත ලබාගනිමින්..." else "Loading usage..."
+                }
                 Text(
-                    if (error.isNotBlank()) "Usage unavailable: $error"
-                    else if (sinhala) "Usage දත්ත ලබාගනිමින්..." else "Loading usage...",
+                    errorText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
