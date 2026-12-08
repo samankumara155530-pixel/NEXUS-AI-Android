@@ -175,8 +175,9 @@ private fun loadGeneratedImageBitmaps(context: Context, messages: List<String>):
 
 private fun encodeReferenceImage(context: Context, uri: Uri): EncodedReference {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    val boundsStream = context.contentResolver.openInputStream(uri)
         ?: throw IllegalStateException("රූපය විවෘත කළ නොහැක.")
+    boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > 40000000L) {
         throw IllegalStateException("රූපයේ ප්‍රමාණය සහාය නොදක්වයි.")
     }
