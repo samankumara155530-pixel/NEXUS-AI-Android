@@ -393,13 +393,19 @@ private fun encodeReferenceImage(context: Context, uri: Uri): EncodedReference {
     return EncodedReference(Base64.encodeToString(bytes, Base64.NO_WRAP))
 }
 
+private fun userMemoryKey(userId: String): String = MEMORY_KEY + "_user_" + userId
+
 private fun readMemories(context: Context, userId: String?): JSONArray {
     if (userId.isNullOrBlank()) return JSONArray()
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val userEncrypted = prefs.getString(userMemoryKey(userId), null)
+    if (!userEncrypted.isNullOrBlank()) {
+        return try { JSONArray(decryptData(userEncrypted)) } catch (_: Exception) { JSONArray() }
+    }
     val memoryOwner = loadEncryptedOwner(context, LOCAL_MEMORIES_OWNER_KEY)
     if (memoryOwner == null) saveEncryptedOwner(context, LOCAL_MEMORIES_OWNER_KEY, userId)
     else if (memoryOwner != userId) return JSONArray()
-    val encrypted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(MEMORY_KEY, null)
-        ?: return JSONArray()
+    val encrypted = prefs.getString(MEMORY_KEY, null) ?: return JSONArray()
     return try { JSONArray(decryptData(encrypted)) } catch (_: Exception) { JSONArray() }
 }
 
@@ -429,7 +435,7 @@ private fun saveLocalMemory(context: Context, userId: String?, text: String): Bo
     values.take(30).forEach { array.put(it) }
     return try {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(MEMORY_KEY, encryptData(array.toString())).apply()
+            .putString(userMemoryKey(userId), encryptData(array.toString())).apply()
         true
     } catch (_: Exception) { false }
 }
@@ -445,7 +451,7 @@ private fun removeLocalMemory(context: Context, userId: String?, text: String) {
     }
     try {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(MEMORY_KEY, encryptData(array.toString())).apply()
+            .putString(userMemoryKey(userId), encryptData(array.toString())).apply()
     } catch (_: Exception) { }
 }
 
