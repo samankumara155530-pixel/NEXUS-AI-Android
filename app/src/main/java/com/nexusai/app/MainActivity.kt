@@ -186,29 +186,49 @@ private data class ImageGenerationResult(val imageBase64: String?, val error: St
 private data class EncodedReference(val base64: String, val mimeType: String = "image/jpeg")
 
 private fun loadLocalConversations(context: Context): List<RemoteConversation> {
-    val encrypted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .getString(LEGACY_HISTORY_KEY, null) ?: return emptyList()
-    return try {
-        val array = JSONArray(decryptData(encrypted))
-        val result = mutableListOf<RemoteConversation>()
-        for (index in 0 until array.length()) {
-            val item = array.optJSONObject(index) ?: continue
-            val messagesArray = item.optJSONArray("messages") ?: JSONArray()
-            val messages = List(messagesArray.length()) { messagesArray.optString(it) }.filter { it.isNotBlank() }
-            if (messages.isEmpty()) continue
-            val title = item.optString("title").ifBlank {
-                messages.firstOrNull { it.startsWith("ඔබ: ") || it.startsWith("You: ") }
-                    ?.removePrefix("ඔබ: ")?.removePrefix("You: ")?.take(42) ?: "NEXUS AI Chat"
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val result = linkedMapOf<String, RemoteConversation>()
+
+    val legacyEncrypted = prefs.getString(LEGACY_HISTORY_KEY, null)
+    if (!legacyEncrypted.isNullOrBlank()) {
+        try {
+            val array = JSONArray(decryptData(legacyEncrypted))
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val messagesArray = item.optJSONArray("messages") ?: JSONArray()
+                val messages = List(messagesArray.length()) { messagesArray.optString(it) }.filter { it.isNotBlank() }
+                if (messages.isEmpty()) continue
+                val id = item.optString("id").ifBlank { java.util.UUID.randomUUID().toString() }
+                val title = item.optString("title").ifBlank {
+                    messages.firstOrNull { it.startsWith("ඔබ: ") || it.startsWith("You: ") }
+                        ?.removePrefix("ඔබ: ")?.removePrefix("You: ")?.take(42) ?: "NEXUS AI Chat"
+                }
+                result[id] = RemoteConversation(id, title, messages, true, id)
             }
-            result += RemoteConversation(
-                item.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                title,
-                messages,
-                false
-            )
-        }
-        result
-    } catch (_: Exception) { emptyList() }
+        } catch (_: Exception) { }
+    }
+
+    val archiveEncrypted = prefs.getString(LOCAL_ARCHIVE_KEY, null)
+    if (!archiveEncrypted.isNullOrBlank()) {
+        try {
+            val array = JSONArray(decryptData(archiveEncrypted))
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val messagesArray = item.optJSONArray("messages") ?: JSONArray()
+                val messages = List(messagesArray.length()) { messagesArray.optString(it) }.filter { it.isNotBlank() }
+                if (messages.isEmpty()) continue
+                val localId = item.optString("id").ifBlank { java.util.UUID.randomUUID().toString() }
+                val serverId = item.optString("serverId").takeIf { it.isNotBlank() && it != "null" }
+                val id = serverId ?: localId
+                val title = item.optString("title").ifBlank {
+                    messages.firstOrNull { it.startsWith("ඔබ: ") || it.startsWith("You: ") }
+                        ?.removePrefix("ඔබ: ")?.removePrefix("You: ")?.take(42) ?: "NEXUS AI Chat"
+                }
+                result[id] = RemoteConversation(id, title, messages, serverId != null, localId)
+            }
+        } catch (_: Exception) { }
+    }
+    return result.values.toList()
 }
 
 private fun storeGeneratedImage(context: Context, id: String, imageBase64: String) {
