@@ -189,7 +189,7 @@ internal fun NexusRoot() {
                 Text("NEXUS AI ආරක්ෂිත සම්බන්ධතාව සකස් කරමින්...")
             }
         }
-        accessToken != null -> NexusApp(
+        accessToken != null -> CleanChatApp(
             accessToken = accessToken!!,
             onLogout = {
                 NexusAuthManager.clearSession(context)
