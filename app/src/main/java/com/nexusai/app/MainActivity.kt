@@ -137,6 +137,9 @@ private fun saveChat(
 private const val ACTIVE_CONVERSATION_KEY = "nexus_active_conversation_id"
 private const val LOCAL_ARCHIVE_KEY = "nexus_local_chat_archive_v1"
 private const val LOCAL_ACTIVE_CHAT_KEY = "nexus_local_active_chat_id"
+private const val LOCAL_OWNER_KEY = "nexus_local_owner_id"
+private const val LEGACY_HISTORY_OWNER_KEY = "nexus_legacy_history_owner_id"
+private const val LOCAL_MEMORIES_OWNER_KEY = "nexus_local_memories_owner_id"
 
 private fun loadConversationId(context: Context): String? {
     val encrypted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -162,8 +165,26 @@ private fun saveLocalChatId(context: Context, id: String) {
         .putString(LOCAL_ACTIVE_CHAT_KEY, encryptData(id)).apply()
 }
 
-private fun archiveCurrentChat(context: Context, localId: String, serverId: String?, messages: List<String>) {
-    if (messages.none { it.startsWith("ඔබ: ") || it.startsWith("You: ") }) return
+private fun loadEncryptedOwner(context: Context, key: String): String? {
+    val value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, null) ?: return null
+    return try { decryptData(value).takeIf { it.isNotBlank() } } catch (_: Exception) { null }
+}
+
+private fun saveEncryptedOwner(context: Context, key: String, ownerId: String) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        .putString(key, encryptData(ownerId)).apply()
+}
+
+private fun supabaseUserIdFromToken(token: String): String? {
+    return try {
+        val payload = token.split(".").getOrNull(1) ?: return null
+        val decoded = Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        JSONObject(String(decoded, Charsets.UTF_8)).optString("sub").takeIf { it.isNotBlank() }
+    } catch (_: Exception) { null }
+}
+
+private fun archiveCurrentChat(context: Context, localId: String, serverId: String?, ownerId: String?, messages: List<String>) {
+    if (ownerId.isNullOrBlank() || messages.none { it.startsWith("ඔබ: ") || it.startsWith("You: ") }) return
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val existing = try {
         prefs.getString(LOCAL_ARCHIVE_KEY, null)?.let { JSONArray(decryptData(it)) } ?: JSONArray()
@@ -176,6 +197,7 @@ private fun archiveCurrentChat(context: Context, localId: String, serverId: Stri
     val entry = JSONObject()
         .put("id", localId)
         .put("serverId", serverId ?: JSONObject.NULL)
+        .put("ownerId", ownerId)
         .put("title", title)
         .put("updatedAt", System.currentTimeMillis())
         .put("messages", messageArray)
