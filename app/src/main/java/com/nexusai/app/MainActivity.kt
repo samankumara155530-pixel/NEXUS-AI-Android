@@ -245,10 +245,104 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                 if (sending) item { Text("NEXUS AI පිළිතුර සකස් කරමින්...", color = Cyan, modifier = Modifier.padding(8.dp)) }
             }
         }
+        if (showHistory) {
+            AlertDialog(
+                onDismissRequest = { showHistory = false },
+                title = { Text("Chat History") },
+                text = {
+                    Column {
+                        if (historyLoading) {
+                            CircularProgressIndicator()
+                        } else if (remoteConversations.isEmpty()) {
+                            Text("පෙර සංවාද නොමැත.")
+                        } else {
+                            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                                items(remoteConversations, key = { it.id }) { item ->
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            historyLoading = true
+                                            val loaded = withContext(Dispatchers.IO) {
+                                                fetchConversationMessages(context, accessToken, item.id)
+                                            }
+                                            if (loaded.error == null) {
+                                                messages = loaded.messages
+                                                conversationId = item.id
+                                                saveConversationId(context, item.id)
+                                                saveChat(context, messages)
+                                                error = ""
+                                                showHistory = false
+                                            } else error = loaded.error
+                                            historyLoading = false
+                                        }
+                                    }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(item.title, maxLines = 2, modifier = Modifier.fillMaxWidth())
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Close") } }
+            )
+        }
     }
 }
 
-private fun sendChat(context: Context, token: String, message: String, prior: List<String>): String {
+private data class ConversationLoadResult(val items: List<RemoteConversation>, val error: String?)
+private data class MessagesLoadResult(val messages: List<String>, val error: String?)
+
+private fun apiRequest(context: Context, token: String, path: String): JSONObject {
+    val connection = (URL(BuildConfig.BACKEND_BASE_URL.trimEnd('/') + path).openConnection() as HttpURLConnection)
+    try {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 15000
+        connection.readTimeout = 30000
+        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("Authorization", "Bearer ${NexusAuthManager.refreshAccessToken(context, token)}")
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val json = try { JSONObject(text) } catch (_: Exception) { JSONObject() }
+        if (code !in 200..299 || !json.optBoolean("success", code in 200..299)) {
+            throw IllegalStateException(json.optString("error").ifBlank { "HTTP $code" })
+        }
+        return json
+    } finally { connection.disconnect() }
+}
+
+private fun fetchConversations(context: Context, token: String): ConversationLoadResult {
+    return try {
+        val json = apiRequest(context, token, "/conversations")
+        val array = json.optJSONArray("conversations") ?: JSONArray()
+        val items = List(array.length()) { index ->
+            val item = array.optJSONObject(index) ?: JSONObject()
+            RemoteConversation(item.optString("id"), item.optString("title").ifBlank { "NEXUS AI Chat" })
+        }.filter { it.id.isNotBlank() }
+        ConversationLoadResult(items, null)
+    } catch (e: Exception) {
+        ConversationLoadResult(emptyList(), e.localizedMessage ?: "History ලබාගත නොහැක.")
+    }
+}
+
+private fun fetchConversationMessages(context: Context, token: String, id: String): MessagesLoadResult {
+    return try {
+        val encoded = java.net.URLEncoder.encode(id, "UTF-8")
+        val json = apiRequest(context, token, "/conversations/" + encoded + "/messages")
+        val array = json.optJSONArray("messages") ?: JSONArray()
+        val lines = mutableListOf<String>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val role = item.optString("role")
+            val content = item.optString("content")
+            if (content.isNotBlank()) lines += if (role == "user") "ඔබ: $content" else content
+        }
+        MessagesLoadResult(lines.ifEmpty { listOf("NEXUS AI Chat") }, null)
+    } catch (e: Exception) {
+        MessagesLoadResult(emptyList(), e.localizedMessage ?: "සංවාදය ලබාගත නොහැක.")
+    }
+}
+
+private fun sendChat(context: Context, token: String, message: String, prior: List<String>, conversationId: String?): ChatResult {
     var connection: HttpURLConnection? = null
     return try {
         connection = (URL(BuildConfig.BACKEND_BASE_URL.trimEnd('/') + "/chat").openConnection() as HttpURLConnection).apply {
