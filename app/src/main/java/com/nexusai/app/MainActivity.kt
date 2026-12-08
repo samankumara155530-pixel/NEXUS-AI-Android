@@ -238,6 +238,8 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
     var referenceImages by remember { mutableStateOf(emptyList<EncodedReference>()) }
     var imageGenerating by remember { mutableStateOf(false) }
     var imageError by remember { mutableStateOf("") }
+    var imageUsageInfo by remember { mutableStateOf("") }
+    var imageUsageLoading by remember { mutableStateOf(false) }
     var imageBitmaps by remember { mutableStateOf(emptyMap<String, Bitmap>()) }
 
     val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -279,7 +281,23 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                 error = ""
                             }
                         }) { Text("New", color = Color.White) }
-                        TextButton(onClick = { showImageStudio = true }) { Text("Image", color = Cyan) }
+                        TextButton(onClick = {
+                            showImageStudio = true
+                            scope.launch {
+                                imageUsageLoading = true
+                                try {
+                                    val usage = withContext(Dispatchers.IO) {
+                                        apiRequest(context, accessToken, "/image-usage")
+                                    }
+                                    imageUsageInfo = "Neurons used: " + usage.optDouble("usedNeurons").toInt() +
+                                        " / " + usage.optInt("dailyFreeNeurons") + " • remaining: " +
+                                        usage.optDouble("remainingNeurons").toInt()
+                                } catch (_: Exception) {
+                                    imageUsageInfo = "Neurons usage unavailable"
+                                }
+                                imageUsageLoading = false
+                            }
+                        }) { Text("Image", color = Cyan) }
                         TextButton(onClick = {
                             scope.launch {
                                 historyLoading = true
@@ -429,6 +447,15 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                             enabled = !imageGenerating
                         )
                         Text("Aspect ratio", style = MaterialTheme.typography.labelMedium)
+                        if (imageUsageLoading) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Checking Neurons...", style = MaterialTheme.typography.bodySmall)
+                            }
+                        } else if (imageUsageInfo.isNotBlank()) {
+                            Text(imageUsageInfo, color = Cyan, style = MaterialTheme.typography.bodySmall)
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf("1:1", "16:9", "9:16").forEach { ratio ->
                                 if (imageAspectRatio == ratio) {
