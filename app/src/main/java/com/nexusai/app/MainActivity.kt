@@ -550,7 +550,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                     saveChat(context, messages, localChatId, conversationId, currentUserId)
                                     input = ""; error = ""; sending = true
                                     scope.launch {
-                                        val result = withContext(Dispatchers.IO) { sendChat(context, accessToken, text, previous, conversationId) }
+                                        val result = withContext(Dispatchers.IO) { sendChat(context, accessToken, text, previous, conversationId, currentUserId) }
                                         if (result.conversationId != null) {
                                             conversationId = result.conversationId
                                             saveConversationId(context, result.conversationId)
@@ -887,7 +887,7 @@ private fun generateImageRequest(
     } finally { connection?.disconnect() }
 }
 
-private fun sendChat(context: Context, token: String, message: String, prior: List<String>, conversationId: String?): ChatResult {
+private fun sendChat(context: Context, token: String, message: String, prior: List<String>, conversationId: String?, userId: String?): ChatResult {
     var connection: HttpURLConnection? = null
     return try {
         connection = (URL(BuildConfig.BACKEND_BASE_URL.trimEnd('/') + "/chat").openConnection() as HttpURLConnection).apply {
@@ -902,7 +902,7 @@ private fun sendChat(context: Context, token: String, message: String, prior: Li
             history.put(JSONObject().put("role", if (user) "user" else "model")
                 .put("text", line.removePrefix("ඔබ: ").removePrefix("You: ").trim()))
         }
-        val body = JSONObject().put("message", message).put("history", history).put("memory", readMemories(context, currentUserId))
+        val body = JSONObject().put("message", message).put("history", history).put("memory", readMemories(context, userId))
         if (!conversationId.isNullOrBlank()) body.put("conversationId", conversationId)
         connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
