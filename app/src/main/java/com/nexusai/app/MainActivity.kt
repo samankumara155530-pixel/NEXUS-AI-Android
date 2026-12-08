@@ -483,7 +483,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                                     error = "Generated image could not be opened."
                                                 }
                                             }
-                                            saveChat(context, messages)
+                                            saveChat(context, messages, localChatId, conversationId)
                                         }
                                         sending = false
                                     }
@@ -670,7 +670,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                     if (bitmap != null) {
                                         imageBitmaps = imageBitmaps + (id to bitmap)
                                         messages = messages + "NEXUS_IMAGE:" + id
-                                        saveChat(context, messages)
+                                        saveChat(context, messages, localChatId, conversationId)
                                         showImageStudio = false
                                         imagePrompt = ""
                                         referenceImages = emptyList()
