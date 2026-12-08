@@ -141,10 +141,36 @@ private fun saveConversationId(context: Context, id: String?) {
     edit.apply()
 }
 
-private data class RemoteConversation(val id: String, val title: String)
+private data class RemoteConversation(val id: String, val title: String, val localMessages: List<String>? = null, val serverAvailable: Boolean = true)
 private data class ChatResult(val reply: String, val conversationId: String?, val error: String?, val imageBase64: String? = null)
 private data class ImageGenerationResult(val imageBase64: String?, val error: String?)
 private data class EncodedReference(val base64: String, val mimeType: String = "image/jpeg")
+
+private fun loadLocalConversations(context: Context): List<RemoteConversation> {
+    val encrypted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getString(LEGACY_HISTORY_KEY, null) ?: return emptyList()
+    return try {
+        val array = JSONArray(decryptData(encrypted))
+        val result = mutableListOf<RemoteConversation>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val messagesArray = item.optJSONArray("messages") ?: JSONArray()
+            val messages = List(messagesArray.length()) { messagesArray.optString(it) }.filter { it.isNotBlank() }
+            if (messages.isEmpty()) continue
+            val title = item.optString("title").ifBlank {
+                messages.firstOrNull { it.startsWith("ඔබ: ") || it.startsWith("You: ") }
+                    ?.removePrefix("ඔබ: ")?.removePrefix("You: ")?.take(42) ?: "NEXUS AI Chat"
+            }
+            result += RemoteConversation(
+                item.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                title,
+                messages,
+                false
+            )
+        }
+        result
+    } catch (_: Exception) { emptyList() }
+}
 
 private fun storeGeneratedImage(context: Context, id: String, imageBase64: String) {
     context.openFileOutput("nexus_generated_" + id + ".enc", Context.MODE_PRIVATE).use {
