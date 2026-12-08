@@ -115,7 +115,8 @@ private fun saveChat(
     context: Context,
     messages: List<String>,
     localId: String? = null,
-    serverId: String? = null
+    serverId: String? = null,
+    ownerId: String? = null
 ) {
     try {
         val msgArray = JSONArray()
@@ -130,7 +131,7 @@ private fun saveChat(
         val arr = JSONArray().put(convo)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(HISTORY_KEY, encryptData(arr.toString())).apply()
-        if (!localId.isNullOrBlank()) archiveCurrentChat(context, localId, serverId, messages)
+        if (!localId.isNullOrBlank()) archiveCurrentChat(context, localId, serverId, ownerId, messages)
     } catch (_: Exception) { /* never clear existing data on save failure */ }
 }
 
