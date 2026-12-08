@@ -184,7 +184,12 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                 showHistory = true
                             }
                         }) { Text("History", color = Cyan) }
-                        TextButton(onClick = onLogout) { Text("Sign out", color = Color.White) }
+                        TextButton(onClick = {
+                            saveConversationId(context, null)
+                            messages = listOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙")
+                            saveChat(context, messages)
+                            onLogout()
+                        }) { Text("Sign out", color = Color.White) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Panel)
                 )
