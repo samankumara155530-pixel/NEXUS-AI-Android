@@ -19,8 +19,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Increase versionCode for every installable update.
-        versionCode = 26
-        versionName = "1.5.6"
+        versionCode = 27
+        versionName = "2.0.0"
         buildConfigField("String", "BACKEND_BASE_URL", "\"$backendBaseUrl\"")
     }
 
@@ -89,8 +89,6 @@ dependencies {
 
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
 
-    // Background voice service support
-    implementation("androidx.lifecycle:lifecycle-service:2.8.7")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
