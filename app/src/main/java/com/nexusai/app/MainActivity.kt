@@ -458,7 +458,7 @@ private fun removeLocalMemory(context: Context, userId: String?, text: String) {
 @Composable
 private fun MemoryDialog(
     visible: Boolean,
-    items: List<MemoryItem>,
+    memoryItems: List<MemoryItem>,
     text: String,
     loading: Boolean,
     saving: Boolean,
@@ -476,11 +476,11 @@ private fun MemoryDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (loading) {
                     CircularProgressIndicator()
-                } else if (items.isEmpty()) {
+                } else if (memoryItems.isEmpty()) {
                     Text("No saved memories yet.")
                 } else {
                     LazyColumn(Modifier.heightIn(max = 280.dp)) {
-                        items(items, key = { it.id ?: it.text }) { item ->
+                        items(memoryItems, key = { it.id ?: it.text }) { item ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(item.text, color = Color.White, maxLines = 3)
