@@ -235,7 +235,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
     var showImageStudio by remember { mutableStateOf(false) }
     var imagePrompt by remember { mutableStateOf("") }
     var imageAspectRatio by remember { mutableStateOf("1:1") }
-    var referenceImage by remember { mutableStateOf<EncodedReference?>(null) }
+    var referenceImages by remember { mutableStateOf(emptyList<EncodedReference>()) }
     var imageGenerating by remember { mutableStateOf(false) }
     var imageError by remember { mutableStateOf("") }
     var imageBitmaps by remember { mutableStateOf(emptyMap<String, Bitmap>()) }
@@ -245,7 +245,12 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
             scope.launch {
                 imageError = ""
                 try {
-                    referenceImage = withContext(Dispatchers.IO) { encodeReferenceImage(context, uri) }
+                    if (referenceImages.size >= 4) {
+                        imageError = "එකවර reference images 4ක් පමණක් එක් කළ හැක."
+                    } else {
+                        val encoded = withContext(Dispatchers.IO) { encodeReferenceImage(context, uri) }
+                        referenceImages = referenceImages + encoded
+                    }
                 } catch (e: Exception) {
                     imageError = e.localizedMessage ?: "Reference image කියවිය නොහැක."
                 }
@@ -435,13 +440,15 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                         }
                         OutlinedButton(
                             onClick = { referencePicker.launch("image/*") },
-                            enabled = !imageGenerating,
+                            enabled = !imageGenerating && referenceImages.size < 4,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (referenceImage == null) "Add reference image" else "Replace reference image") }
-                        if (referenceImage != null) {
+                        ) { Text("Add reference image (${referenceImages.size}/4)") }
+                        referenceImages.forEachIndexed { index, _ ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Reference image attached", color = Cyan, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { referenceImage = null }, enabled = !imageGenerating) { Text("Remove") }
+                                Text("Reference image ${index + 1}", color = Cyan, modifier = Modifier.weight(1f))
+                                TextButton(onClick = {
+                                    referenceImages = referenceImages.filterIndexed { itemIndex, _ -> itemIndex != index }
+                                }, enabled = !imageGenerating) { Text("Remove") }
                             }
                         }
                         if (imageError.isNotBlank()) Text(imageError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -460,12 +467,12 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                         onClick = {
                             val promptText = imagePrompt.trim()
                             val ratio = imageAspectRatio
-                            val reference = referenceImage
+                            val references = referenceImages
                             imageGenerating = true
                             imageError = ""
                             scope.launch {
                                 val result = withContext(Dispatchers.IO) {
-                                    generateImageRequest(context, accessToken, promptText, ratio, reference)
+                                    generateImageRequest(context, accessToken, promptText, ratio, references)
                                 }
                                 if (result.error != null || result.imageBase64 == null) {
                                     imageError = result.error ?: "රූපය ලබාගත නොහැක."
@@ -483,7 +490,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                         saveChat(context, messages)
                                         showImageStudio = false
                                         imagePrompt = ""
-                                        referenceImage = null
+                                        referenceImages = emptyList()
                                     } else {
                                         imageError = "නිර්මාණය කළ රූපය විවෘත කළ නොහැක."
                                     }
@@ -560,7 +567,7 @@ private fun generateImageRequest(
     token: String,
     prompt: String,
     aspectRatio: String,
-    reference: EncodedReference?
+    references: List<EncodedReference>
 ): ImageGenerationResult {
     var connection: HttpURLConnection? = null
     return try {
@@ -577,9 +584,15 @@ private fun generateImageRequest(
         val body = JSONObject()
             .put("prompt", prompt)
             .put("aspectRatio", aspectRatio)
-        if (reference != null) {
-            body.put("referenceImageBase64", reference.base64)
-            body.put("referenceImageMimeType", reference.mimeType)
+        if (references.isNotEmpty()) {
+            val imageArray = JSONArray()
+            val mimeArray = JSONArray()
+            references.take(4).forEach { image ->
+                imageArray.put(image.base64)
+                mimeArray.put(image.mimeType)
+            }
+            body.put("referenceImagesBase64", imageArray)
+            body.put("referenceImageMimeTypes", mimeArray)
         }
         connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
