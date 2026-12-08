@@ -391,6 +391,96 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                 confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Close") } }
             )
         }
+        if (showImageStudio) {
+            AlertDialog(
+                onDismissRequest = { if (!imageGenerating) showImageStudio = false },
+                title = { Text("Image Generation Studio") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = imagePrompt,
+                            onValueChange = { imagePrompt = it },
+                            label = { Text("Image prompt") },
+                            placeholder = { Text("Describe the image you want...") },
+                            minLines = 3,
+                            maxLines = 5,
+                            enabled = !imageGenerating
+                        )
+                        Text("Aspect ratio", style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("1:1", "16:9", "9:16").forEach { ratio ->
+                                if (imageAspectRatio == ratio) {
+                                    Button(onClick = { imageAspectRatio = ratio }, enabled = !imageGenerating) { Text(ratio) }
+                                } else {
+                                    OutlinedButton(onClick = { imageAspectRatio = ratio }, enabled = !imageGenerating) { Text(ratio) }
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { referencePicker.launch("image/*") },
+                            enabled = !imageGenerating,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (referenceImage == null) "Add reference image" else "Replace reference image") }
+                        if (referenceImage != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Reference image attached", color = Cyan, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { referenceImage = null }, enabled = !imageGenerating) { Text("Remove") }
+                            }
+                        }
+                        if (imageError.isNotBlank()) Text(imageError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        if (imageGenerating) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("රූපය නිර්මාණය කරමින්...", color = Cyan)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = imagePrompt.isNotBlank() && !imageGenerating,
+                        onClick = {
+                            val promptText = imagePrompt.trim()
+                            val ratio = imageAspectRatio
+                            val reference = referenceImage
+                            imageGenerating = true
+                            imageError = ""
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    generateImageRequest(context, accessToken, promptText, ratio, reference)
+                                }
+                                if (result.error != null || result.imageBase64 == null) {
+                                    imageError = result.error ?: "රූපය ලබාගත නොහැක."
+                                } else {
+                                    val id = java.util.UUID.randomUUID().toString()
+                                    val bitmap = withContext(Dispatchers.IO) {
+                                        try {
+                                            storeGeneratedImage(context, id, result.imageBase64)
+                                            decodeGeneratedBitmap(result.imageBase64)
+                                        } catch (_: Exception) { null }
+                                    }
+                                    if (bitmap != null) {
+                                        imageBitmaps = imageBitmaps + (id to bitmap)
+                                        messages = messages + "NEXUS_IMAGE:" + id
+                                        saveChat(context, messages)
+                                        showImageStudio = false
+                                        imagePrompt = ""
+                                        referenceImage = null
+                                    } else {
+                                        imageError = "නිර්මාණය කළ රූපය විවෘත කළ නොහැක."
+                                    }
+                                }
+                                imageGenerating = false
+                            }
+                        }
+                    ) { Text("Generate") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showImageStudio = false }, enabled = !imageGenerating) { Text("Cancel") }
+                }
+            )
+        }
     }
 }
 
