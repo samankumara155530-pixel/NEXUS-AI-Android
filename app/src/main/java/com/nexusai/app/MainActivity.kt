@@ -381,10 +381,13 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                     actions = {
                         TextButton(onClick = {
                             if (!sending) {
+                                archiveCurrentChat(context, localChatId, conversationId, messages)
+                                localChatId = java.util.UUID.randomUUID().toString()
+                                saveLocalChatId(context, localChatId)
                                 conversationId = null
                                 saveConversationId(context, null)
                                 messages = listOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙")
-                                saveChat(context, messages, localChatId, conversationId)
+                                saveChat(context, messages, localChatId, null)
                                 error = ""
                             }
                         }) { Text("New", color = Color.White) }
@@ -425,9 +428,12 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                             }
                         }) { Text("History", color = Cyan) }
                         TextButton(onClick = {
+                            archiveCurrentChat(context, localChatId, conversationId, messages)
+                            localChatId = java.util.UUID.randomUUID().toString()
+                            saveLocalChatId(context, localChatId)
                             saveConversationId(context, null)
                             messages = listOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙")
-                            saveChat(context, messages)
+                            saveChat(context, messages, localChatId, null)
                             onLogout()
                         }) { Text("Sign out", color = Color.White) }
                     },
