@@ -1048,6 +1048,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
             },
             onDismiss = { showImageStudio = false }
         )
+    }
 }
 
 private data class ConversationLoadResult(val items: List<RemoteConversation>, val error: String?)
