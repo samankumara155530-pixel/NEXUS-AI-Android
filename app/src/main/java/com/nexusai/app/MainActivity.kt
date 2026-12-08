@@ -388,7 +388,11 @@ private fun encodeReferenceImage(context: Context, uri: Uri): EncodedReference {
     return EncodedReference(Base64.encodeToString(bytes, Base64.NO_WRAP))
 }
 
-private fun readMemories(context: Context): JSONArray {
+private fun readMemories(context: Context, userId: String?): JSONArray {
+    if (userId.isNullOrBlank()) return JSONArray()
+    val memoryOwner = loadEncryptedOwner(context, LOCAL_MEMORIES_OWNER_KEY)
+    if (memoryOwner == null) saveEncryptedOwner(context, LOCAL_MEMORIES_OWNER_KEY, userId)
+    else if (memoryOwner != userId) return JSONArray()
     val encrypted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(MEMORY_KEY, null)
         ?: return JSONArray()
     return try { JSONArray(decryptData(encrypted)) } catch (_: Exception) { JSONArray() }
