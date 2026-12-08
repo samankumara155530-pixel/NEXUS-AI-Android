@@ -143,6 +143,73 @@ private fun saveConversationId(context: Context, id: String?) {
 
 private data class RemoteConversation(val id: String, val title: String)
 private data class ChatResult(val reply: String, val conversationId: String?, val error: String?)
+private data class ImageGenerationResult(val imageBase64: String?, val error: String?)
+private data class EncodedReference(val base64: String, val mimeType: String = "image/jpeg")
+
+private fun storeGeneratedImage(context: Context, id: String, imageBase64: String) {
+    context.openFileOutput("nexus_generated_" + id + ".enc", Context.MODE_PRIVATE).use {
+        it.write(encryptData(imageBase64).toByteArray(Charsets.UTF_8))
+    }
+}
+
+private fun decodeGeneratedBitmap(imageBase64: String): Bitmap? {
+    return try {
+        val bytes = Base64.decode(imageBase64, Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    } catch (_: Exception) { null }
+}
+
+private fun loadGeneratedImageBitmaps(context: Context, messages: List<String>): Map<String, Bitmap> {
+    val result = mutableMapOf<String, Bitmap>()
+    messages.filter { it.startsWith("NEXUS_IMAGE:") }.forEach { line ->
+        val id = line.removePrefix("NEXUS_IMAGE:").trim()
+        if (id.isBlank() || id.length > 80) return@forEach
+        try {
+            val encrypted = context.openFileInput("nexus_generated_" + id + ".enc")
+                .bufferedReader(Charsets.UTF_8).use { it.readText() }
+            decodeGeneratedBitmap(decryptData(encrypted))?.let { result[id] = it }
+        } catch (_: Exception) { }
+    }
+    return result
+}
+
+private fun encodeReferenceImage(context: Context, uri: Uri): EncodedReference {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: throw IllegalStateException("රූපය විවෘත කළ නොහැක.")
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > 40000000L) {
+        throw IllegalStateException("රූපයේ ප්‍රමාණය සහාය නොදක්වයි.")
+    }
+    var sample = 1
+    while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bitmap = context.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, options)
+    } ?: throw IllegalStateException("රූපය කියවිය නොහැක.")
+    val maxDimension = maxOf(bitmap.width, bitmap.height)
+    val resized = if (maxDimension > 1200) {
+        val scale = 1200f / maxDimension
+        Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
+            (bitmap.height * scale).toInt().coerceAtLeast(1), true)
+    } else bitmap
+    val output = ByteArrayOutputStream()
+    resized.compress(Bitmap.CompressFormat.JPEG, 82, output)
+    var bytes = output.toByteArray()
+    if (bytes.size > 1800000) {
+        output.reset()
+        val scale = 900f / maxOf(resized.width, resized.height)
+        val smaller = Bitmap.createScaledBitmap(resized,
+            (resized.width * scale).toInt().coerceAtLeast(1),
+            (resized.height * scale).toInt().coerceAtLeast(1), true)
+        smaller.compress(Bitmap.CompressFormat.JPEG, 75, output)
+        bytes = output.toByteArray()
+        if (smaller !== resized) smaller.recycle()
+    }
+    if (resized !== bitmap) resized.recycle()
+    bitmap.recycle()
+    if (bytes.size > 2200000) throw IllegalStateException("Reference image is too large after compression.")
+    return EncodedReference(Base64.encodeToString(bytes, Base64.NO_WRAP))
+}
 
 private fun readMemories(context: Context): JSONArray {
     val encrypted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(MEMORY_KEY, null)
