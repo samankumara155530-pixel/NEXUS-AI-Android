@@ -163,7 +163,7 @@ private fun loadGeneratedImageBitmaps(context: Context, messages: List<String>):
     val result = mutableMapOf<String, Bitmap>()
     messages.filter { it.startsWith("NEXUS_IMAGE:") }.forEach { line ->
         val id = line.removePrefix("NEXUS_IMAGE:").trim()
-        if (id.isBlank() || id.length > 80) return@forEach
+        if (id.isBlank() || id.length > 80 || runCatching { java.util.UUID.fromString(id) }.isFailure) return@forEach
         try {
             val encrypted = context.openFileInput("nexus_generated_" + id + ".enc")
                 .bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -182,33 +182,33 @@ private fun encodeReferenceImage(context: Context, uri: Uri): EncodedReference {
         throw IllegalStateException("රූපයේ ප්‍රමාණය සහාය නොදක්වයි.")
     }
     var sample = 1
-    while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+    while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
     val bitmap = context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, options)
     } ?: throw IllegalStateException("රූපය කියවිය නොහැක.")
     val maxDimension = maxOf(bitmap.width, bitmap.height)
-    val resized = if (maxDimension > 1200) {
-        val scale = 1200f / maxDimension
+    val resized = if (maxDimension > 511) {
+        val scale = 511f / maxDimension
         Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
             (bitmap.height * scale).toInt().coerceAtLeast(1), true)
     } else bitmap
     val output = ByteArrayOutputStream()
-    resized.compress(Bitmap.CompressFormat.JPEG, 82, output)
+    resized.compress(Bitmap.CompressFormat.JPEG, 80, output)
     var bytes = output.toByteArray()
-    if (bytes.size > 1800000) {
+    if (bytes.size > 650000) {
         output.reset()
-        val scale = 900f / maxOf(resized.width, resized.height)
-        val smaller = Bitmap.createScaledBitmap(resized,
-            (resized.width * scale).toInt().coerceAtLeast(1),
-            (resized.height * scale).toInt().coerceAtLeast(1), true)
-        smaller.compress(Bitmap.CompressFormat.JPEG, 75, output)
+        resized.compress(Bitmap.CompressFormat.JPEG, 70, output)
         bytes = output.toByteArray()
-        if (smaller !== resized) smaller.recycle()
+    }
+    if (bytes.size > 650000) {
+        output.reset()
+        resized.compress(Bitmap.CompressFormat.JPEG, 60, output)
+        bytes = output.toByteArray()
     }
     if (resized !== bitmap) resized.recycle()
     bitmap.recycle()
-    if (bytes.size > 2200000) throw IllegalStateException("Reference image is too large after compression.")
+    if (bytes.size > 650000) throw IllegalStateException("Reference image is too large after compression.")
     return EncodedReference(Base64.encodeToString(bytes, Base64.NO_WRAP))
 }
 
