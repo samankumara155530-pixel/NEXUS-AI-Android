@@ -839,14 +839,25 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
 private data class ConversationLoadResult(val items: List<RemoteConversation>, val error: String?)
 private data class MessagesLoadResult(val messages: List<String>, val error: String?)
 
-private fun apiRequest(context: Context, token: String, path: String): JSONObject {
+private fun apiRequest(
+    context: Context,
+    token: String,
+    path: String,
+    method: String = "GET",
+    body: JSONObject? = null
+): JSONObject {
     val connection = (URL(BuildConfig.BACKEND_BASE_URL.trimEnd('/') + path).openConnection() as HttpURLConnection)
     try {
-        connection.requestMethod = "GET"
+        connection.requestMethod = method
         connection.connectTimeout = 15000
         connection.readTimeout = 30000
         connection.setRequestProperty("Accept", "application/json")
         connection.setRequestProperty("Authorization", "Bearer ${NexusAuthManager.refreshAccessToken(context, token)}")
+        if (body != null) {
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        }
         val code = connection.responseCode
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
         val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
