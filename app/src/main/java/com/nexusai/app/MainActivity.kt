@@ -117,6 +117,24 @@ private fun saveChat(context: Context, messages: List<String>) {
     } catch (_: Exception) { /* never clear existing data on save failure */ }
 }
 
+private const val ACTIVE_CONVERSATION_KEY = "nexus_active_conversation_id"
+
+private fun loadConversationId(context: Context): String? {
+    val encrypted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getString(ACTIVE_CONVERSATION_KEY, null) ?: return null
+    return try { decryptData(encrypted).takeIf { it.isNotBlank() } } catch (_: Exception) { null }
+}
+
+private fun saveConversationId(context: Context, id: String?) {
+    val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+    if (id.isNullOrBlank()) edit.remove(ACTIVE_CONVERSATION_KEY)
+    else edit.putString(ACTIVE_CONVERSATION_KEY, encryptData(id))
+    edit.apply()
+}
+
+private data class RemoteConversation(val id: String, val title: String)
+private data class ChatResult(val reply: String, val conversationId: String?, val error: String?)
+
 private fun readMemories(context: Context): JSONArray {
     val encrypted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(MEMORY_KEY, null)
         ?: return JSONArray()
@@ -130,9 +148,13 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var messages by remember { mutableStateOf(loadChat(context).toList()) }
+    var conversationId by remember { mutableStateOf(loadConversationId(context)) }
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var showHistory by remember { mutableStateOf(false) }
+    var historyLoading by remember { mutableStateOf(false) }
+    var remoteConversations by remember { mutableStateOf(emptyList<RemoteConversation>()) }
 
     LaunchedEffect(messages.size) { if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex) }
 
@@ -142,7 +164,28 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
             topBar = {
                 TopAppBar(
                     title = { Column { Text("NEXUS AI", fontWeight = FontWeight.Bold); Text("Chat", style = MaterialTheme.typography.labelSmall, color = Cyan) } },
-                    actions = { TextButton(onClick = onLogout) { Text("Sign out", color = Color.White) } },
+                    actions = {
+                        TextButton(onClick = {
+                            if (!sending) {
+                                conversationId = null
+                                saveConversationId(context, null)
+                                messages = listOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙")
+                                saveChat(context, messages)
+                                error = ""
+                            }
+                        }) { Text("New", color = Color.White) }
+                        TextButton(onClick = {
+                            scope.launch {
+                                historyLoading = true
+                                val loaded = withContext(Dispatchers.IO) { fetchConversations(context, accessToken) }
+                                if (loaded.error == null) remoteConversations = loaded.items
+                                else error = loaded.error
+                                historyLoading = false
+                                showHistory = true
+                            }
+                        }) { Text("History", color = Cyan) }
+                        TextButton(onClick = onLogout) { Text("Sign out", color = Color.White) }
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Panel)
                 )
             },
@@ -165,11 +208,15 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                     saveChat(context, messages)
                                     input = ""; error = ""; sending = true
                                     scope.launch {
-                                        val result = withContext(Dispatchers.IO) { sendChat(context, accessToken, text, previous) }
-                                        if (result.startsWith("ERR:")) {
-                                            error = result.removePrefix("ERR:")
+                                        val result = withContext(Dispatchers.IO) { sendChat(context, accessToken, text, previous, conversationId) }
+                                        if (result.conversationId != null) {
+                                            conversationId = result.conversationId
+                                            saveConversationId(context, result.conversationId)
+                                        }
+                                        if (result.error != null) {
+                                            error = result.error
                                         } else {
-                                            messages = messages + result
+                                            messages = messages + result.reply
                                             saveChat(context, messages)
                                         }
                                         sending = false
