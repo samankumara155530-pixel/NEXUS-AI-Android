@@ -328,8 +328,17 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                             scope.launch {
                                 historyLoading = true
                                 val loaded = withContext(Dispatchers.IO) { fetchConversations(context, accessToken) }
-                                if (loaded.error == null) remoteConversations = loaded.items
-                                else error = loaded.error
+                                val local = withContext(Dispatchers.IO) { loadLocalConversations(context) }
+                                if (loaded.error == null) {
+                                    val localById = local.associateBy { it.id }
+                                    val remoteIds = loaded.items.map { it.id }.toSet()
+                                    remoteConversations = loaded.items.map { remote ->
+                                        localById[remote.id]?.copy(serverAvailable = true) ?: remote
+                                    } + local.filter { it.id !in remoteIds }
+                                } else {
+                                    remoteConversations = local
+                                    error = loaded.error
+                                }
                                 historyLoading = false
                                 showHistory = true
                             }
