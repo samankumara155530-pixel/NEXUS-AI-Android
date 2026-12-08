@@ -91,7 +91,7 @@ internal fun decryptData(value: String): String {
 private fun loadChat(context: Context, userId: String?): MutableList<String> {
     val welcome = mutableListOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙")
     if (userId.isNullOrBlank()) return welcome
-    val storedOwner = loadEncryptedOwner(context, LOCAL_OWNER_KEY)
+    val storedOwner = loadEncryptedOwner(context, LOCAL_OWNER_KEY) ?: loadEncryptedOwner(context, LEGACY_HISTORY_OWNER_KEY)
     if (storedOwner != null && storedOwner != userId) return welcome
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val history = prefs.getString(HISTORY_KEY, null) ?: prefs.getString(LEGACY_HISTORY_KEY, null)
@@ -409,7 +409,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val currentUserId = remember(accessToken) { supabaseUserIdFromToken(accessToken) }
-    val storedOwnerId = remember { loadEncryptedOwner(context, LOCAL_OWNER_KEY) }
+    val storedOwnerId = remember { loadEncryptedOwner(context, LOCAL_OWNER_KEY) ?: loadEncryptedOwner(context, LEGACY_HISTORY_OWNER_KEY) }
     val accountChanged = storedOwnerId != null && storedOwnerId != currentUserId
     var messages by remember { mutableStateOf(loadChat(context, currentUserId).toList()) }
     var conversationId by remember { mutableStateOf(if (accountChanged) null else loadConversationId(context)) }
