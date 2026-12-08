@@ -216,6 +216,7 @@ private fun archiveCurrentChat(context: Context, localId: String, serverId: Stri
 }
 
 private data class RemoteConversation(val id: String, val title: String, val localMessages: List<String>? = null, val serverAvailable: Boolean = true, val localId: String? = null)
+private data class MemoryItem(val id: String?, val text: String, val category: String, val importance: Int, val local: Boolean)
 private data class ChatResult(val reply: String, val conversationId: String?, val error: String?, val imageBase64: String? = null)
 private data class ImageGenerationResult(val imageBase64: String?, val error: String?)
 private data class EncodedReference(val base64: String, val mimeType: String = "image/jpeg")
@@ -400,6 +401,52 @@ private fun readMemories(context: Context, userId: String?): JSONArray {
     val encrypted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(MEMORY_KEY, null)
         ?: return JSONArray()
     return try { JSONArray(decryptData(encrypted)) } catch (_: Exception) { JSONArray() }
+}
+
+private fun loadLocalMemoryItems(context: Context, userId: String?): List<MemoryItem> {
+    val array = readMemories(context, userId)
+    val result = mutableListOf<MemoryItem>()
+    for (i in 0 until array.length()) {
+        val item = array.opt(i)
+        val memory = if (item is String) item else (item as? JSONObject)?.optString("memory").orEmpty()
+        if (memory.isNotBlank()) result += MemoryItem(null, memory, "general", 3, true)
+    }
+    return result
+}
+
+private fun saveLocalMemory(context: Context, userId: String?, text: String): Boolean {
+    if (userId.isNullOrBlank() || text.isBlank()) return false
+    val current = readMemories(context, userId)
+    val values = mutableListOf<String>()
+    for (i in 0 until current.length()) {
+        val item = current.opt(i)
+        val value = if (item is String) item else (item as? JSONObject)?.optString("memory").orEmpty()
+        if (value.isNotBlank()) values += value
+    }
+    if (values.any { it.equals(text.trim(), ignoreCase = true) }) return false
+    values.add(0, text.trim().take(500))
+    val array = JSONArray()
+    values.take(30).forEach { array.put(it) }
+    return try {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(MEMORY_KEY, encryptData(array.toString())).apply()
+        true
+    } catch (_: Exception) { false }
+}
+
+private fun removeLocalMemory(context: Context, userId: String?, text: String) {
+    if (userId.isNullOrBlank()) return
+    val current = readMemories(context, userId)
+    val array = JSONArray()
+    for (i in 0 until current.length()) {
+        val item = current.opt(i)
+        val value = if (item is String) item else (item as? JSONObject)?.optString("memory").orEmpty()
+        if (value.isNotBlank() && !value.equals(text, ignoreCase = true)) array.put(value)
+    }
+    try {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(MEMORY_KEY, encryptData(array.toString())).apply()
+    } catch (_: Exception) { }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
