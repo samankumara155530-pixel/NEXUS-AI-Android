@@ -511,6 +511,10 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
         if (!currentUserId.isNullOrBlank()) {
             migrateLegacyLocalData(context, currentUserId)
             saveEncryptedOwner(context, LOCAL_OWNER_KEY, currentUserId)
+            if (accountChanged) {
+                saveConversationId(context, null)
+                saveChat(context, messages, localChatId, null, currentUserId)
+            }
             if (loadEncryptedOwner(context, LOCAL_MEMORIES_OWNER_KEY) == null) {
                 saveEncryptedOwner(context, LOCAL_MEMORIES_OWNER_KEY, currentUserId)
             }
