@@ -142,7 +142,7 @@ private fun saveConversationId(context: Context, id: String?) {
 }
 
 private data class RemoteConversation(val id: String, val title: String)
-private data class ChatResult(val reply: String, val conversationId: String?, val error: String?)
+private data class ChatResult(val reply: String, val conversationId: String?, val error: String?, val imageBase64: String? = null)
 private data class ImageGenerationResult(val imageBase64: String?, val error: String?)
 private data class EncodedReference(val base64: String, val mimeType: String = "image/jpeg")
 
@@ -345,7 +345,22 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                         if (result.error != null) {
                                             error = result.error
                                         } else {
-                                            messages = messages + result.reply
+                                            if (result.reply.isNotBlank()) messages = messages + result.reply
+                                            if (result.imageBase64 != null) {
+                                                val imageId = java.util.UUID.randomUUID().toString()
+                                                val bitmap = withContext(Dispatchers.IO) {
+                                                    try {
+                                                        storeGeneratedImage(context, imageId, result.imageBase64)
+                                                        decodeGeneratedBitmap(result.imageBase64)
+                                                    } catch (_: Exception) { null }
+                                                }
+                                                if (bitmap != null) {
+                                                    imageBitmaps = imageBitmaps + (imageId to bitmap)
+                                                    messages = messages + "NEXUS_IMAGE:" + imageId
+                                                } else {
+                                                    error = "Generated image could not be opened."
+                                                }
+                                            }
                                             saveChat(context, messages)
                                         }
                                         sending = false
@@ -670,7 +685,8 @@ private fun sendChat(context: Context, token: String, message: String, prior: Li
             ChatResult(
                 json.optString("reply", json.optString("response")).ifBlank { "AI වෙතින් පිළිතුරක් ලැබුණේ නැහැ." },
                 returnedId,
-                null
+                null,
+                json.optString("imageBase64").takeIf { it.isNotBlank() }
             )
         }
     } catch (e: Exception) {
