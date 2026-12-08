@@ -258,23 +258,27 @@ private fun migrateLegacyLocalData(context: Context, ownerId: String) {
     // Preserve the old single-chat key too, if it contains a conversation not already in history.
     val oldChat = prefs.getString(KEY_CHAT, null)
     if (!oldChat.isNullOrBlank()) {
-        try {
-            val messages = JSONArray(decryptData(oldChat))
-            val hasUser = (0 until messages.length()).any {
-                val line = messages.optString(it)
-                line.startsWith("ඔබ: ") || line.startsWith("You: ")
-            }
-            if (hasUser) {
-                val localId = java.util.UUID.randomUUID().toString()
-                archive.put(JSONObject()
-                    .put("id", localId)
-                    .put("serverId", JSONObject.NULL)
-                    .put("ownerId", ownerId)
-                    .put("title", "Previous local chat")
-                    .put("updatedAt", System.currentTimeMillis())
-                    .put("messages", messages))
-            }
-        } catch (_: Exception) { }
+        val messages = try { JSONArray(decryptData(oldChat)) } catch (_: Exception) {
+            try { JSONArray(oldChat) } catch (_: Exception) { JSONArray() }
+        }
+        val hasUser = (0 until messages.length()).any {
+            val line = messages.optString(it)
+            line.startsWith("ඔබ: ") || line.startsWith("You: ")
+        }
+        val duplicate = (0 until archive.length()).any { index ->
+            val saved = archive.optJSONObject(index)?.optJSONArray("messages")
+            saved != null && saved.toString() == messages.toString()
+        }
+        if (hasUser && !duplicate) {
+            val localId = java.util.UUID.randomUUID().toString()
+            archive.put(JSONObject()
+                .put("id", localId)
+                .put("serverId", JSONObject.NULL)
+                .put("ownerId", ownerId)
+                .put("title", "Previous local chat")
+                .put("updatedAt", System.currentTimeMillis())
+                .put("messages", messages))
+        }
     }
 
     try { prefs.edit().putString(LOCAL_ARCHIVE_KEY, encryptData(archive.toString())).apply() } catch (_: Exception) { }
