@@ -358,15 +358,25 @@ private fun sendChat(context: Context, token: String, message: String, prior: Li
                 .put("text", line.removePrefix("ඔබ: ").removePrefix("You: ").trim()))
         }
         val body = JSONObject().put("message", message).put("history", history).put("memory", readMemories(context))
+        if (!conversationId.isNullOrBlank()) body.put("conversationId", conversationId)
         connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
         val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
         val json = try { JSONObject(response) } catch (_: Exception) { JSONObject() }
+        val returnedId = json.optString("conversationId").takeIf { it.isNotBlank() } ?: conversationId
         if (code !in 200..299 || !json.optBoolean("success", code in 200..299)) {
-            "ERR:" + json.optString("reply").ifBlank { json.optString("error").ifBlank { "AI සේවාවේ දෝෂයක් (HTTP $code)." } }
-        } else json.optString("reply", json.optString("response")).ifBlank { "AI වෙතින් පිළිතුරක් ලැබුණේ නැහැ." }
+            ChatResult("", returnedId, json.optString("reply").ifBlank {
+                json.optString("error").ifBlank { "AI සේවාවේ දෝෂයක් (HTTP $code)." }
+            })
+        } else {
+            ChatResult(
+                json.optString("reply", json.optString("response")).ifBlank { "AI වෙතින් පිළිතුරක් ලැබුණේ නැහැ." },
+                returnedId,
+                null
+            )
+        }
     } catch (e: Exception) {
-        "ERR:" + (e.localizedMessage ?: "සම්බන්ධතාවය අසාර්ථකයි.")
+        ChatResult("", conversationId, e.localizedMessage ?: "සම්බන්ධතාවය අසාර්ථකයි.")
     } finally { connection?.disconnect() }
 }
