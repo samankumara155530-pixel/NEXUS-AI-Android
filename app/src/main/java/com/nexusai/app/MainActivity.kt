@@ -540,7 +540,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                 saveChat(context, messages, localChatId, null, currentUserId)
                                 error = ""
                             }
-                        }) { Text("New", color = Color.White) }
+                        }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("New", color = Color.White) }
                         TextButton(onClick = {
                             showMemoryDialog = true
                             scope.launch {
@@ -572,7 +572,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                 }
                                 memoryLoading = false
                             }
-                        }) { Text("Memory", color = Cyan) }
+                        }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Mem", color = Cyan) }
                         TextButton(onClick = {
                             showImageStudio = true
                             scope.launch {
@@ -589,7 +589,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                 }
                                 imageUsageLoading = false
                             }
-                        }) { Text("Image", color = Cyan) }
+                        }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Img", color = Cyan) }
                         TextButton(onClick = {
                             scope.launch {
                                 historyLoading = true
@@ -608,7 +608,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                 historyLoading = false
                                 showHistory = true
                             }
-                        }) { Text("History", color = Cyan) }
+                        }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Hist", color = Cyan) }
                         TextButton(onClick = {
                             archiveCurrentChat(context, localChatId, conversationId, currentUserId, messages)
                             localChatId = java.util.UUID.randomUUID().toString()
@@ -617,7 +617,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                             messages = listOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙")
                             saveChat(context, messages, localChatId, null, currentUserId)
                             onLogout()
-                        }) { Text("Sign out", color = Color.White) }
+                        }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Out", color = Color.White) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Panel)
                 )
