@@ -455,20 +455,29 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                             LazyColumn(Modifier.heightIn(max = 420.dp)) {
                                 items(remoteConversations, key = { it.id }) { item ->
                                     TextButton(onClick = {
-                                        scope.launch {
-                                            historyLoading = true
-                                            val loaded = withContext(Dispatchers.IO) {
-                                                fetchConversationMessages(context, accessToken, item.id)
+                                        if (item.localMessages != null) {
+                                            messages = item.localMessages
+                                            conversationId = if (item.serverAvailable) item.id else null
+                                            saveConversationId(context, conversationId)
+                                            saveChat(context, messages)
+                                            error = ""
+                                            showHistory = false
+                                        } else {
+                                            scope.launch {
+                                                historyLoading = true
+                                                val loaded = withContext(Dispatchers.IO) {
+                                                    fetchConversationMessages(context, accessToken, item.id)
+                                                }
+                                                if (loaded.error == null) {
+                                                    messages = loaded.messages
+                                                    conversationId = item.id
+                                                    saveConversationId(context, item.id)
+                                                    saveChat(context, messages)
+                                                    error = ""
+                                                    showHistory = false
+                                                } else error = loaded.error
+                                                historyLoading = false
                                             }
-                                            if (loaded.error == null) {
-                                                messages = loaded.messages
-                                                conversationId = item.id
-                                                saveConversationId(context, item.id)
-                                                saveChat(context, messages)
-                                                error = ""
-                                                showHistory = false
-                                            } else error = loaded.error
-                                            historyLoading = false
                                         }
                                     }, modifier = Modifier.fillMaxWidth()) {
                                         Text(item.title, maxLines = 2, modifier = Modifier.fillMaxWidth())
