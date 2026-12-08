@@ -818,9 +818,6 @@ private fun sendChat(context: Context, token: String, message: String, prior: Li
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
         val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
         val json = try { JSONObject(response) } catch (_: Exception) { JSONObject() }
-        if (code == 404 && json.optString("error") == "CONVERSATION_NOT_FOUND" && conversationId != null) {
-            return sendChat(context, token, message, prior, null)
-        }
         val returnedId = json.optString("conversationId").takeIf { it.isNotBlank() } ?: conversationId
         if (code !in 200..299 || !json.optBoolean("success", code in 200..299)) {
             ChatResult("", returnedId, json.optString("reply").ifBlank {
