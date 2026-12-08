@@ -30,6 +30,20 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Verify clean backend endpoint is configured
+        env:
+          NEXUS_BACKEND_BASE_URL: ${{ secrets.NEXUS_BACKEND_BASE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NEXUS_BACKEND_BASE_URL" ]; then
+            echo "::error::Set the NEXUS_BACKEND_BASE_URL Actions secret to the protected-safe clean backend API endpoint before building a release."
+            exit 1
+          fi
+          case "$NEXUS_BACKEND_BASE_URL" in
+            https://*) ;;
+            *) echo "::error::NEXUS_BACKEND_BASE_URL must use HTTPS."; exit 1 ;;
+          esac
+
       - name: Prepare stable app signing key
         env:
           NEXUS_KEYSTORE_BASE64: ${{ secrets.NEXUS_KEYSTORE_BASE64 }}
@@ -47,10 +61,11 @@ jobs:
 
       - name: Build signed release APK
         env:
+          NEXUS_BACKEND_BASE_URL: ${{ secrets.NEXUS_BACKEND_BASE_URL }}
           NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
           NEXUS_KEY_ALIAS: ${{ secrets.NEXUS_KEY_ALIAS }}
           NEXUS_KEY_PASSWORD: ${{ secrets.NEXUS_KEY_PASSWORD }}
-        run: gradle --no-daemon assembleRelease --stacktrace
+        run: gradle --no-daemon -PNEXUS_BACKEND_BASE_URL="$NEXUS_BACKEND_BASE_URL" assembleRelease --stacktrace
 
       - name: Verify package, version, alignment, and existing signing certificate
         run: |
