@@ -88,7 +88,11 @@ internal fun decryptData(value: String): String {
     return String(cipher.doFinal(all.copyOfRange(12, all.size)), Charsets.UTF_8)
 }
 
-private fun loadChat(context: Context): MutableList<String> {
+private fun loadChat(context: Context, userId: String?): MutableList<String> {
+    val welcome = mutableListOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙")
+    if (userId.isNullOrBlank()) return welcome
+    val storedOwner = loadEncryptedOwner(context, LOCAL_OWNER_KEY)
+    if (storedOwner != null && storedOwner != userId) return welcome
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val history = prefs.getString(HISTORY_KEY, null) ?: prefs.getString(LEGACY_HISTORY_KEY, null)
     if (!history.isNullOrBlank()) try {
@@ -108,7 +112,7 @@ private fun loadChat(context: Context): MutableList<String> {
             if (arr.length() > 0) return MutableList(arr.length()) { arr.optString(it) }
         } catch (_: Exception) { }
     }
-    return mutableListOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙")
+    return welcome
 }
 
 private fun saveChat(
@@ -396,9 +400,12 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    var messages by remember { mutableStateOf(loadChat(context).toList()) }
-    var conversationId by remember { mutableStateOf(loadConversationId(context)) }
-    var localChatId by remember { mutableStateOf(loadLocalChatId(context) ?: java.util.UUID.randomUUID().toString()) }
+    val currentUserId = remember(accessToken) { supabaseUserIdFromToken(accessToken) }
+    val storedOwnerId = remember { loadEncryptedOwner(context, LOCAL_OWNER_KEY) }
+    val accountChanged = storedOwnerId != null && storedOwnerId != currentUserId
+    var messages by remember { mutableStateOf(loadChat(context, currentUserId).toList()) }
+    var conversationId by remember { mutableStateOf(if (accountChanged) null else loadConversationId(context)) }
+    var localChatId by remember { mutableStateOf(if (accountChanged) java.util.UUID.randomUUID().toString() else loadLocalChatId(context) ?: java.util.UUID.randomUUID().toString()) }
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -433,6 +440,15 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
         }
     }
 
+    LaunchedEffect(currentUserId) {
+        if (!currentUserId.isNullOrBlank()) {
+            migrateLegacyLocalData(context, currentUserId)
+            saveEncryptedOwner(context, LOCAL_OWNER_KEY, currentUserId)
+            if (loadEncryptedOwner(context, LOCAL_MEMORIES_OWNER_KEY) == null) {
+                saveEncryptedOwner(context, LOCAL_MEMORIES_OWNER_KEY, currentUserId)
+            }
+        }
+    }
     LaunchedEffect(localChatId) { saveLocalChatId(context, localChatId) }
     LaunchedEffect(messages) {
         imageBitmaps = withContext(Dispatchers.IO) { loadGeneratedImageBitmaps(context, messages) }
@@ -448,13 +464,13 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                     actions = {
                         TextButton(onClick = {
                             if (!sending) {
-                                archiveCurrentChat(context, localChatId, conversationId, messages)
+                                archiveCurrentChat(context, localChatId, conversationId, currentUserId, messages)
                                 localChatId = java.util.UUID.randomUUID().toString()
                                 saveLocalChatId(context, localChatId)
                                 conversationId = null
                                 saveConversationId(context, null)
                                 messages = listOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙")
-                                saveChat(context, messages, localChatId, null)
+                                saveChat(context, messages, localChatId, null, currentUserId)
                                 error = ""
                             }
                         }) { Text("New", color = Color.White) }
@@ -479,7 +495,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                             scope.launch {
                                 historyLoading = true
                                 val loaded = withContext(Dispatchers.IO) { fetchConversations(context, accessToken) }
-                                val local = withContext(Dispatchers.IO) { loadLocalConversations(context) }
+                                val local = withContext(Dispatchers.IO) { loadLocalConversations(context, currentUserId) }
                                 if (loaded.error == null) {
                                     val localById = local.associateBy { it.id }
                                     val remoteIds = loaded.items.map { it.id }.toSet()
@@ -523,7 +539,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                     val text = input.trim()
                                     val previous = messages
                                     messages = previous + "ඔබ: $text"
-                                    saveChat(context, messages, localChatId, conversationId)
+                                    saveChat(context, messages, localChatId, conversationId, currentUserId)
                                     input = ""; error = ""; sending = true
                                     scope.launch {
                                         val result = withContext(Dispatchers.IO) { sendChat(context, accessToken, text, previous, conversationId) }
@@ -878,7 +894,7 @@ private fun sendChat(context: Context, token: String, message: String, prior: Li
             history.put(JSONObject().put("role", if (user) "user" else "model")
                 .put("text", line.removePrefix("ඔබ: ").removePrefix("You: ").trim()))
         }
-        val body = JSONObject().put("message", message).put("history", history).put("memory", readMemories(context))
+        val body = JSONObject().put("message", message).put("history", history).put("memory", readMemories(context, currentUserId))
         if (!conversationId.isNullOrBlank()) body.put("conversationId", conversationId)
         connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
