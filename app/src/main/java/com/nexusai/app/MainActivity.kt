@@ -456,7 +456,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                     val text = input.trim()
                                     val previous = messages
                                     messages = previous + "ඔබ: $text"
-                                    saveChat(context, messages)
+                                    saveChat(context, messages, localChatId, conversationId)
                                     input = ""; error = ""; sending = true
                                     scope.launch {
                                         val result = withContext(Dispatchers.IO) { sendChat(context, accessToken, text, previous, conversationId) }
@@ -547,23 +547,29 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                 items(remoteConversations, key = { it.id }) { item ->
                                     TextButton(onClick = {
                                         if (item.localMessages != null) {
+                                            archiveCurrentChat(context, localChatId, conversationId, messages)
                                             messages = item.localMessages
+                                            localChatId = item.localId ?: item.id
+                                            saveLocalChatId(context, localChatId)
                                             conversationId = if (item.serverAvailable) item.id else null
                                             saveConversationId(context, conversationId)
-                                            saveChat(context, messages)
+                                            saveChat(context, messages, localChatId, conversationId)
                                             error = ""
                                             showHistory = false
                                         } else {
                                             scope.launch {
+                                                archiveCurrentChat(context, localChatId, conversationId, messages)
                                                 historyLoading = true
                                                 val loaded = withContext(Dispatchers.IO) {
                                                     fetchConversationMessages(context, accessToken, item.id)
                                                 }
                                                 if (loaded.error == null) {
                                                     messages = loaded.messages
+                                                    localChatId = item.id
+                                                    saveLocalChatId(context, localChatId)
                                                     conversationId = item.id
                                                     saveConversationId(context, item.id)
-                                                    saveChat(context, messages)
+                                                    saveChat(context, messages, localChatId, conversationId)
                                                     error = ""
                                                     showHistory = false
                                                 } else error = loaded.error
