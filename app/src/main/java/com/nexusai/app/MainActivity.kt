@@ -473,6 +473,11 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
     var showHistory by remember { mutableStateOf(false) }
     var historyLoading by remember { mutableStateOf(false) }
     var remoteConversations by remember { mutableStateOf(emptyList<RemoteConversation>()) }
+    var showMemoryDialog by remember { mutableStateOf(false) }
+    var memoryItems by remember { mutableStateOf(emptyList<MemoryItem>()) }
+    var memoryText by remember { mutableStateOf("") }
+    var memoryLoading by remember { mutableStateOf(false) }
+    var memoryError by remember { mutableStateOf("") }
     var showImageStudio by remember { mutableStateOf(false) }
     var imagePrompt by remember { mutableStateOf("") }
     var imageAspectRatio by remember { mutableStateOf("1:1") }
@@ -535,6 +540,38 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                 error = ""
                             }
                         }) { Text("New", color = Color.White) }
+                        TextButton(onClick = {
+                            showMemoryDialog = true
+                            scope.launch {
+                                memoryLoading = true
+                                memoryError = ""
+                                val localItems = withContext(Dispatchers.IO) {
+                                    loadLocalMemoryItems(context, currentUserId)
+                                }
+                                try {
+                                    val json = withContext(Dispatchers.IO) {
+                                        apiRequest(context, accessToken, "/memories")
+                                    }
+                                    val array = json.optJSONArray("memories") ?: JSONArray()
+                                    val remoteItems = List(array.length()) { index ->
+                                        val item = array.optJSONObject(index) ?: JSONObject()
+                                        MemoryItem(
+                                            item.optString("id").takeIf { it.isNotBlank() },
+                                            item.optString("memory"),
+                                            item.optString("category", "general"),
+                                            item.optInt("importance", 3),
+                                            false
+                                        )
+                                    }.filter { it.text.isNotBlank() }
+                                    val remoteTexts = remoteItems.map { it.text.lowercase() }.toSet()
+                                    memoryItems = remoteItems + localItems.filter { it.text.lowercase() !in remoteTexts }
+                                } catch (e: Exception) {
+                                    memoryItems = localItems
+                                    memoryError = "Cloud memories unavailable; showing encrypted local memories."
+                                }
+                                memoryLoading = false
+                            }
+                        }) { Text("Memory", color = Cyan) }
                         TextButton(onClick = {
                             showImageStudio = true
                             scope.launch {
