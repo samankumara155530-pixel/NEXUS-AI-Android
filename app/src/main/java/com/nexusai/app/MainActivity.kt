@@ -35,7 +35,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 private const val PREFS = "nexus_local_data"
 private const val CHAT_KEY = "chat_messages"
-private const val HISTORY_KEY = "chat_conversations_v1"
+private const val HISTORY_KEY = "nexus_clean_chat_history_v2"
+private const val LEGACY_HISTORY_KEY = "chat_conversations_v1"
 private const val MEMORY_KEY = "nexus_smart_memories"
 private const val KEY_ALIAS = "NEXUS_AI_ENCRYPTION_KEY"
 private val Bg = Color(0xFF070B1D)
@@ -80,7 +81,7 @@ internal fun decryptData(value: String): String {
 
 private fun loadChat(context: Context): MutableList<String> {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    val history = prefs.getString(HISTORY_KEY, null)
+    val history = prefs.getString(HISTORY_KEY, null) ?: prefs.getString(LEGACY_HISTORY_KEY, null)
     if (!history.isNullOrBlank()) try {
         val conversations = JSONArray(decryptData(history))
         val first = conversations.optJSONObject(0)
