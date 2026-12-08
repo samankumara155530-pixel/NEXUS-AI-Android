@@ -555,6 +555,50 @@ private fun fetchConversationMessages(context: Context, token: String, id: Strin
     }
 }
 
+private fun generateImageRequest(
+    context: Context,
+    token: String,
+    prompt: String,
+    aspectRatio: String,
+    reference: EncodedReference?
+): ImageGenerationResult {
+    var connection: HttpURLConnection? = null
+    return try {
+        connection = (URL(BuildConfig.BACKEND_BASE_URL.trimEnd('/') + "/generate-image")
+            .openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 20000
+            readTimeout = 120000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Authorization", "Bearer ${NexusAuthManager.refreshAccessToken(context, token)}")
+        }
+        val body = JSONObject()
+            .put("prompt", prompt)
+            .put("aspectRatio", aspectRatio)
+        if (reference != null) {
+            body.put("referenceImageBase64", reference.base64)
+            body.put("referenceImageMimeType", reference.mimeType)
+        }
+        connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val json = try { JSONObject(response) } catch (_: Exception) { JSONObject() }
+        if (code !in 200..299 || !json.optBoolean("success", code in 200..299)) {
+            ImageGenerationResult(null, json.optString("error").ifBlank { "Image generation failed (HTTP $code)." })
+        } else {
+            ImageGenerationResult(
+                json.optString("imageBase64").takeIf { it.isNotBlank() },
+                null
+            )
+        }
+    } catch (e: Exception) {
+        ImageGenerationResult(null, e.localizedMessage ?: "Image generation request failed.")
+    } finally { connection?.disconnect() }
+}
+
 private fun sendChat(context: Context, token: String, message: String, prior: List<String>, conversationId: String?): ChatResult {
     var connection: HttpURLConnection? = null
     return try {
