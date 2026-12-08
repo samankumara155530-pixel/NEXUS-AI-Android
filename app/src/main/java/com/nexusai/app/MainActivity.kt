@@ -111,18 +111,26 @@ private fun loadChat(context: Context): MutableList<String> {
     return mutableListOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙")
 }
 
-private fun saveChat(context: Context, messages: List<String>) {
+private fun saveChat(
+    context: Context,
+    messages: List<String>,
+    localId: String? = null,
+    serverId: String? = null
+) {
     try {
         val msgArray = JSONArray()
         messages.forEach { msgArray.put(it) }
+        val title = messages.firstOrNull { it.startsWith("ඔබ: ") || it.startsWith("You: ") }
+            ?.removePrefix("ඔබ: ")?.removePrefix("You: ")?.take(40) ?: "NEXUS AI Chat"
         val convo = JSONObject()
-            .put("id", "nexus-clean-chat")
-            .put("title", messages.firstOrNull { it.startsWith("ඔබ: ") }?.removePrefix("ඔබ: ")?.take(40) ?: "NEXUS AI Chat")
+            .put("id", serverId ?: localId ?: "nexus-clean-chat")
+            .put("title", title)
             .put("updatedAt", System.currentTimeMillis())
             .put("messages", msgArray)
         val arr = JSONArray().put(convo)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(HISTORY_KEY, encryptData(arr.toString())).apply()
+        if (!localId.isNullOrBlank()) archiveCurrentChat(context, localId, serverId, messages)
     } catch (_: Exception) { /* never clear existing data on save failure */ }
 }
 
