@@ -127,6 +127,8 @@ private fun saveChat(context: Context, messages: List<String>) {
 }
 
 private const val ACTIVE_CONVERSATION_KEY = "nexus_active_conversation_id"
+private const val LOCAL_ARCHIVE_KEY = "nexus_local_chat_archive_v1"
+private const val LOCAL_ACTIVE_CHAT_KEY = "nexus_local_active_chat_id"
 
 private fun loadConversationId(context: Context): String? {
     val encrypted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -139,6 +141,43 @@ private fun saveConversationId(context: Context, id: String?) {
     if (id.isNullOrBlank()) edit.remove(ACTIVE_CONVERSATION_KEY)
     else edit.putString(ACTIVE_CONVERSATION_KEY, encryptData(id))
     edit.apply()
+}
+
+private fun loadLocalChatId(context: Context): String? {
+    val encrypted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getString(LOCAL_ACTIVE_CHAT_KEY, null) ?: return null
+    return try { decryptData(encrypted).takeIf { it.isNotBlank() } } catch (_: Exception) { null }
+}
+
+private fun saveLocalChatId(context: Context, id: String) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        .putString(LOCAL_ACTIVE_CHAT_KEY, encryptData(id)).apply()
+}
+
+private fun archiveCurrentChat(context: Context, localId: String, serverId: String?, messages: List<String>) {
+    if (messages.none { it.startsWith("ඔබ: ") || it.startsWith("You: ") }) return
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val existing = try {
+        prefs.getString(LOCAL_ARCHIVE_KEY, null)?.let { JSONArray(decryptData(it)) } ?: JSONArray()
+    } catch (_: Exception) { JSONArray() }
+    val title = messages.firstOrNull { it.startsWith("ඔබ: ") || it.startsWith("You: ") }
+        ?.removePrefix("ඔබ: ")?.removePrefix("You: ")?.trim()?.take(42).orEmpty()
+        .ifBlank { "NEXUS AI Chat" }
+    val messageArray = JSONArray()
+    messages.forEach { messageArray.put(it) }
+    val entry = JSONObject()
+        .put("id", localId)
+        .put("serverId", serverId ?: JSONObject.NULL)
+        .put("title", title)
+        .put("updatedAt", System.currentTimeMillis())
+        .put("messages", messageArray)
+    val result = JSONArray().put(entry)
+    for (i in 0 until existing.length()) {
+        val item = existing.optJSONObject(i) ?: continue
+        if (item.optString("id") != localId) result.put(item)
+        if (result.length() >= 30) break
+    }
+    try { prefs.edit().putString(LOCAL_ARCHIVE_KEY, encryptData(result.toString())).apply() } catch (_: Exception) { }
 }
 
 private data class RemoteConversation(val id: String, val title: String, val localMessages: List<String>? = null, val serverAvailable: Boolean = true)
