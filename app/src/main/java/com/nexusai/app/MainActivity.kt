@@ -515,12 +515,12 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                             }
                         }) { Text("History", color = Cyan) }
                         TextButton(onClick = {
-                            archiveCurrentChat(context, localChatId, conversationId, messages)
+                            archiveCurrentChat(context, localChatId, conversationId, currentUserId, messages)
                             localChatId = java.util.UUID.randomUUID().toString()
                             saveLocalChatId(context, localChatId)
                             saveConversationId(context, null)
                             messages = listOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙")
-                            saveChat(context, messages, localChatId, null)
+                            saveChat(context, messages, localChatId, null, currentUserId)
                             onLogout()
                         }) { Text("Sign out", color = Color.White) }
                     },
@@ -570,7 +570,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                                     error = "Generated image could not be opened."
                                                 }
                                             }
-                                            saveChat(context, messages, localChatId, conversationId)
+                                            saveChat(context, messages, localChatId, conversationId, currentUserId)
                                         }
                                         sending = false
                                     }
@@ -634,18 +634,18 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                 items(remoteConversations, key = { it.id }) { item ->
                                     TextButton(onClick = {
                                         if (item.localMessages != null) {
-                                            archiveCurrentChat(context, localChatId, conversationId, messages)
+                                            archiveCurrentChat(context, localChatId, conversationId, currentUserId, messages)
                                             messages = item.localMessages
                                             localChatId = item.localId ?: item.id
                                             saveLocalChatId(context, localChatId)
                                             conversationId = if (item.serverAvailable) item.id else null
                                             saveConversationId(context, conversationId)
-                                            saveChat(context, messages, localChatId, conversationId)
+                                            saveChat(context, messages, localChatId, conversationId, currentUserId)
                                             error = ""
                                             showHistory = false
                                         } else {
                                             scope.launch {
-                                                archiveCurrentChat(context, localChatId, conversationId, messages)
+                                                archiveCurrentChat(context, localChatId, conversationId, currentUserId, messages)
                                                 historyLoading = true
                                                 val loaded = withContext(Dispatchers.IO) {
                                                     fetchConversationMessages(context, accessToken, item.id)
@@ -656,7 +656,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                                     saveLocalChatId(context, localChatId)
                                                     conversationId = item.id
                                                     saveConversationId(context, item.id)
-                                                    saveChat(context, messages, localChatId, conversationId)
+                                                    saveChat(context, messages, localChatId, conversationId, currentUserId)
                                                     error = ""
                                                     showHistory = false
                                                 } else error = loaded.error
@@ -758,7 +758,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                         imageBitmaps = imageBitmaps + (id to bitmap)
                                         messages = messages + "ඔබ: Image prompt: " + promptText + " (" + ratio + ")"
                                         messages = messages + "NEXUS_IMAGE:" + id
-                                        saveChat(context, messages, localChatId, conversationId)
+                                        saveChat(context, messages, localChatId, conversationId, currentUserId)
                                         showImageStudio = false
                                         imagePrompt = ""
                                         referenceImages = emptyList()
