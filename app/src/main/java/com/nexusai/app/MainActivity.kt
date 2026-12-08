@@ -215,7 +215,7 @@ private fun archiveCurrentChat(context: Context, localId: String, serverId: Stri
     try { prefs.edit().putString(LOCAL_ARCHIVE_KEY, encryptData(result.toString())).apply() } catch (_: Exception) { }
 }
 
-private data class RemoteConversation(val id: String, val title: String, val localMessages: List<String>? = null, val serverAvailable: Boolean = true)
+private data class RemoteConversation(val id: String, val title: String, val localMessages: List<String>? = null, val serverAvailable: Boolean = true, val localId: String? = null)
 private data class ChatResult(val reply: String, val conversationId: String?, val error: String?, val imageBase64: String? = null)
 private data class ImageGenerationResult(val imageBase64: String?, val error: String?)
 private data class EncodedReference(val base64: String, val mimeType: String = "image/jpeg")
@@ -256,7 +256,7 @@ private fun migrateLegacyLocalData(context: Context, ownerId: String) {
     }
 
     // Preserve the old single-chat key too, if it contains a conversation not already in history.
-    val oldChat = prefs.getString(KEY_CHAT, null)
+    val oldChat = prefs.getString(CHAT_KEY, null)
     if (!oldChat.isNullOrBlank()) {
         val messages = try { JSONArray(decryptData(oldChat)) } catch (_: Exception) {
             try { JSONArray(oldChat) } catch (_: Exception) { JSONArray() }
