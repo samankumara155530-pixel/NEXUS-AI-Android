@@ -477,6 +477,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
     var memoryItems by remember { mutableStateOf(emptyList<MemoryItem>()) }
     var memoryText by remember { mutableStateOf("") }
     var memoryLoading by remember { mutableStateOf(false) }
+    var memorySaving by remember { mutableStateOf(false) }
     var memoryError by remember { mutableStateOf("") }
     var showImageStudio by remember { mutableStateOf(false) }
     var imagePrompt by remember { mutableStateOf("") }
@@ -766,6 +767,125 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                     }
                 },
                 confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Close") } }
+            )
+        }
+        if (showMemoryDialog) {
+            AlertDialog(
+                onDismissRequest = { if (!memorySaving) showMemoryDialog = false },
+                title = { Text("Memory") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (memoryLoading) {
+                            CircularProgressIndicator()
+                        } else if (memoryItems.isEmpty()) {
+                            Text("No saved memories yet.")
+                        } else {
+                            LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                                items(memoryItems, key = { it.id ?: it.text }) { item ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(item.text, color = Color.White, maxLines = 3)
+                                            Text(
+                                                if (item.local) "Encrypted local" else "Cloud memory",
+                                                color = Cyan,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                        TextButton(onClick = {
+                                            if (item.local || item.id.isNullOrBlank()) {
+                                                removeLocalMemory(context, currentUserId, item.text)
+                                                memoryItems = memoryItems.filterNot { it.text == item.text && it.local }
+                                            } else {
+                                                scope.launch {
+                                                    try {
+                                                        withContext(Dispatchers.IO) {
+                                                            apiRequest(context, accessToken, "/memories/" + item.id, "DELETE")
+                                                        }
+                                                        removeLocalMemory(context, currentUserId, item.text)
+                                                        memoryItems = memoryItems.filterNot { it.text == item.text }
+                                                        memoryError = ""
+                                                    } catch (_: Exception) {
+                                                        memoryError = "Cloud memory could not be deleted."
+                                                    }
+                                                }
+                                            }
+                                        }, enabled = !memorySaving) { Text("Remove") }
+                                    }
+                                    Divider(color = Panel)
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = memoryText,
+                            onValueChange = { memoryText = it.take(500) },
+                            label = { Text("Add a memory") },
+                            placeholder = { Text("Something NEXO should remember...") },
+                            minLines = 2,
+                            maxLines = 3,
+                            enabled = !memorySaving
+                        )
+                        if (memoryError.isNotBlank()) {
+                            Text(memoryError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = memoryText.isNotBlank() && !memorySaving && !memoryLoading,
+                        onClick = {
+                            val text = memoryText.trim()
+                            if (saveLocalMemory(context, currentUserId, text)) {
+                                memoryItems = listOf(MemoryItem(null, text, "general", 3, true)) +
+                                    memoryItems.filterNot { it.text.equals(text, ignoreCase = true) }
+                                memoryText = ""
+                                memoryError = "Saved locally. Syncing to cloud..."
+                                memorySaving = true
+                                scope.launch {
+                                    try {
+                                        val saved = withContext(Dispatchers.IO) {
+                                            apiRequest(
+                                                context,
+                                                accessToken,
+                                                "/memories",
+                                                "POST",
+                                                JSONObject().put("memory", text).put("category", "general").put("importance", 3)
+                                            )
+                                        }
+                                        val item = saved.optJSONObject("memory")
+                                        if (item != null) {
+                                            val cloudItem = MemoryItem(
+                                                item.optString("id").takeIf { it.isNotBlank() },
+                                                item.optString("memory", text),
+                                                item.optString("category", "general"),
+                                                item.optInt("importance", 3),
+                                                false
+                                            )
+                                            memoryItems = memoryItems.map {
+                                                if (it.local && it.text.equals(text, ignoreCase = true)) cloudItem else it
+                                            }
+                                            memoryError = if (saved.optBoolean("embeddingStored", true)) {
+                                                "Memory saved to cloud and local storage."
+                                            } else {
+                                                "Memory saved; semantic embedding will be retried later."
+                                            }
+                                        } else memoryError = "Saved locally; cloud response was incomplete."
+                                    } catch (_: Exception) {
+                                        memoryError = "Saved locally; cloud sync is unavailable."
+                                    }
+                                    memorySaving = false
+                                }
+                            } else {
+                                memoryError = "That memory is already saved locally or could not be stored."
+                            }
+                        }
+                    ) {
+                        if (memorySaving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Text("Save memory")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showMemoryDialog = false }, enabled = !memorySaving) { Text("Close") }
+                }
             )
         }
         if (showImageStudio) {
