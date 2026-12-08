@@ -842,7 +842,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
         }
         MemoryDialog(
             visible = showMemoryDialog,
-            items = memoryItems,
+            memoryItems = memoryItems,
             text = memoryText,
             loading = memoryLoading,
             saving = memorySaving,
