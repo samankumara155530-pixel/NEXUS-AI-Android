@@ -331,6 +331,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
     val listState = rememberLazyListState()
     var messages by remember { mutableStateOf(loadChat(context).toList()) }
     var conversationId by remember { mutableStateOf(loadConversationId(context)) }
+    var localChatId by remember { mutableStateOf(loadLocalChatId(context) ?: java.util.UUID.randomUUID().toString()) }
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -365,6 +366,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
         }
     }
 
+    LaunchedEffect(localChatId) { saveLocalChatId(context, localChatId) }
     LaunchedEffect(messages) {
         imageBitmaps = withContext(Dispatchers.IO) { loadGeneratedImageBitmaps(context, messages) }
     }
@@ -382,7 +384,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                 conversationId = null
                                 saveConversationId(context, null)
                                 messages = listOf("NEXUS AI වෙත සාදරයෙන් පිළිගනිමු! 💙")
-                                saveChat(context, messages)
+                                saveChat(context, messages, localChatId, conversationId)
                                 error = ""
                             }
                         }) { Text("New", color = Color.White) }
