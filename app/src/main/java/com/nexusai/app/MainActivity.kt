@@ -105,7 +105,7 @@ private fun loadChat(context: Context): MutableList<String> {
 private fun saveChat(context: Context, messages: List<String>) {
     try {
         val msgArray = JSONArray()
-        messages.forEach(msgArray::put)
+        messages.forEach { msgArray.put(it) }
         val convo = JSONObject()
             .put("id", "nexus-clean-chat")
             .put("title", messages.firstOrNull { it.startsWith("ඔබ: ") }?.removePrefix("ඔබ: ")?.take(40) ?: "NEXUS AI Chat")
