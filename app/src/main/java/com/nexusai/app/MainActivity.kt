@@ -232,7 +232,30 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
     var showHistory by remember { mutableStateOf(false) }
     var historyLoading by remember { mutableStateOf(false) }
     var remoteConversations by remember { mutableStateOf(emptyList<RemoteConversation>()) }
+    var showImageStudio by remember { mutableStateOf(false) }
+    var imagePrompt by remember { mutableStateOf("") }
+    var imageAspectRatio by remember { mutableStateOf("1:1") }
+    var referenceImage by remember { mutableStateOf<EncodedReference?>(null) }
+    var imageGenerating by remember { mutableStateOf(false) }
+    var imageError by remember { mutableStateOf("") }
+    var imageBitmaps by remember { mutableStateOf(emptyMap<String, Bitmap>()) }
 
+    val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                imageError = ""
+                try {
+                    referenceImage = withContext(Dispatchers.IO) { encodeReferenceImage(context, uri) }
+                } catch (e: Exception) {
+                    imageError = e.localizedMessage ?: "Reference image කියවිය නොහැක."
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(messages) {
+        imageBitmaps = withContext(Dispatchers.IO) { loadGeneratedImageBitmaps(context, messages) }
+    }
     LaunchedEffect(messages.size) { if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex) }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Blue, secondary = Cyan, background = Bg, surface = Panel)) {
@@ -251,6 +274,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                 error = ""
                             }
                         }) { Text("New", color = Color.White) }
+                        TextButton(onClick = { showImageStudio = true }) { Text("Image", color = Cyan) }
                         TextButton(onClick = {
                             scope.launch {
                                 historyLoading = true
