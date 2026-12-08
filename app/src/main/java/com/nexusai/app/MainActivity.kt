@@ -187,14 +187,26 @@ private fun decodeGeneratedBitmap(imageBase64: String): Bitmap? {
 
 private fun loadGeneratedImageBitmaps(context: Context, messages: List<String>): Map<String, Bitmap> {
     val result = mutableMapOf<String, Bitmap>()
-    messages.filter { it.startsWith("NEXUS_IMAGE:") }.forEach { line ->
-        val id = line.removePrefix("NEXUS_IMAGE:").trim()
-        if (id.isBlank() || id.length > 80 || runCatching { java.util.UUID.fromString(id) }.isFailure) return@forEach
-        try {
-            val encrypted = context.openFileInput("nexus_generated_" + id + ".enc")
-                .bufferedReader(Charsets.UTF_8).use { it.readText() }
-            decodeGeneratedBitmap(decryptData(encrypted))?.let { result[id] = it }
-        } catch (_: Exception) { }
+    messages.forEach { line ->
+        if (line.startsWith("NEXUS_IMAGE:")) {
+            val id = line.removePrefix("NEXUS_IMAGE:").trim()
+            if (id.isBlank() || id.length > 80 || runCatching { java.util.UUID.fromString(id) }.isFailure) return@forEach
+            try {
+                val encrypted = context.openFileInput("nexus_generated_" + id + ".enc")
+                    .bufferedReader(Charsets.UTF_8).use { it.readText() }
+                decodeGeneratedBitmap(decryptData(encrypted))?.let { result[id] = it }
+            } catch (_: Exception) { }
+        } else if (line.startsWith("NEXUS_IMAGE_FILE:")) {
+            val path = line.removePrefix("NEXUS_IMAGE_FILE:").trim()
+            try {
+                val imageDirectory = java.io.File(context.filesDir, "generated_chat_images").canonicalFile
+                val file = java.io.File(path).canonicalFile
+                if (file.path.startsWith(imageDirectory.path + java.io.File.separator) &&
+                    file.isFile && file.length() in 1..6000000L) {
+                    BitmapFactory.decodeFile(file.path)?.let { result["LEGACY_IMAGE:" + path.hashCode()] = it }
+                }
+            } catch (_: Exception) { }
+        }
     }
     return result
 }
@@ -414,8 +426,12 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                 contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(messages) { line ->
-                    if (line.startsWith("NEXUS_IMAGE:")) {
-                        val imageId = line.removePrefix("NEXUS_IMAGE:").trim()
+                    if (line.startsWith("NEXUS_IMAGE:") || line.startsWith("NEXUS_IMAGE_FILE:")) {
+                        val imageId = if (line.startsWith("NEXUS_IMAGE:")) {
+                            line.removePrefix("NEXUS_IMAGE:").trim()
+                        } else {
+                            "LEGACY_IMAGE:" + line.removePrefix("NEXUS_IMAGE_FILE:").trim().hashCode()
+                        }
                         val bitmap = imageBitmaps[imageId]
                         if (bitmap != null) {
                             Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
