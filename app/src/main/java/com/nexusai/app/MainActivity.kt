@@ -341,10 +341,27 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                 contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(messages) { line ->
-                    val user = line.startsWith("ඔබ: ") || line.startsWith("You: ")
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
-                        Surface(color = if (user) Blue else Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.widthIn(max = 320.dp)) {
-                            Text(line.removePrefix("ඔබ: ").removePrefix("You: "), color = Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp))
+                    if (line.startsWith("NEXUS_IMAGE:")) {
+                        val imageId = line.removePrefix("NEXUS_IMAGE:").trim()
+                        val bitmap = imageBitmaps[imageId]
+                        if (bitmap != null) {
+                            Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                                Image(
+                                    bitmap = bitmap.asImageBitmap(),
+                                    contentDescription = "Generated image",
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp).padding(8.dp),
+                                    contentScale = ContentScale.Fit
+                                )
+                            }
+                        } else {
+                            Text("Generated image preview is not available on this device.", color = Cyan, modifier = Modifier.padding(8.dp))
+                        }
+                    } else {
+                        val user = line.startsWith("ඔබ: ") || line.startsWith("You: ")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
+                            Surface(color = if (user) Blue else Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.widthIn(max = 320.dp)) {
+                                Text(line.removePrefix("ඔබ: ").removePrefix("You: "), color = Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp))
+                            }
                         }
                     }
                 }
