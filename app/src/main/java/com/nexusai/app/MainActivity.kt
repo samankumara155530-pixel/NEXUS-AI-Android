@@ -522,6 +522,87 @@ private fun MemoryDialog(
     )
 }
 
+@Composable
+private fun ImageStudioDialog(
+    visible: Boolean,
+    prompt: String,
+    onPromptChange: (String) -> Unit,
+    aspectRatio: String,
+    onAspectRatioChange: (String) -> Unit,
+    usageInfo: String,
+    usageLoading: Boolean,
+    references: List<EncodedReference>,
+    generating: Boolean,
+    error: String,
+    onAddReference: () -> Unit,
+    onRemoveReference: (Int) -> Unit,
+    onGenerate: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!visible) return
+    AlertDialog(
+        onDismissRequest = { if (!generating) onDismiss() },
+        title = { Text("Image Generation Studio") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = prompt,
+                    onValueChange = onPromptChange,
+                    label = { Text("Image prompt") },
+                    placeholder = { Text("Describe the image you want...") },
+                    minLines = 3,
+                    maxLines = 5,
+                    enabled = !generating
+                )
+                Text("Aspect ratio", style = MaterialTheme.typography.labelMedium)
+                if (usageLoading) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Checking Neurons...", style = MaterialTheme.typography.bodySmall)
+                    }
+                } else if (usageInfo.isNotBlank()) {
+                    Text(usageInfo, color = Cyan, style = MaterialTheme.typography.bodySmall)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("1:1", "16:9", "9:16").forEach { ratio ->
+                        if (aspectRatio == ratio) {
+                            Button(onClick = { onAspectRatioChange(ratio) }, enabled = !generating) { Text(ratio) }
+                        } else {
+                            OutlinedButton(onClick = { onAspectRatioChange(ratio) }, enabled = !generating) { Text(ratio) }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = onAddReference,
+                    enabled = !generating && references.size < 4,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Add reference image (${references.size}/4)") }
+                references.forEachIndexed { index, _ ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Reference image ${index + 1}", color = Cyan, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { onRemoveReference(index) }, enabled = !generating) { Text("Remove") }
+                    }
+                }
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (generating) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("රූපය නිර්මාණය කරමින්...", color = Cyan)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = prompt.isNotBlank() && !generating, onClick = onGenerate) { Text("Generate") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !generating) { Text("Cancel") }
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
@@ -915,109 +996,58 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
             },
             onDismiss = { showMemoryDialog = false }
         )
-        if (showImageStudio) {
-            AlertDialog(
-                onDismissRequest = { if (!imageGenerating) showImageStudio = false },
-                title = { Text("Image Generation Studio") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = imagePrompt,
-                            onValueChange = { imagePrompt = it },
-                            label = { Text("Image prompt") },
-                            placeholder = { Text("Describe the image you want...") },
-                            minLines = 3,
-                            maxLines = 5,
-                            enabled = !imageGenerating
-                        )
-                        Text("Aspect ratio", style = MaterialTheme.typography.labelMedium)
-                        if (imageUsageLoading) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(6.dp))
-                                Text("Checking Neurons...", style = MaterialTheme.typography.bodySmall)
-                            }
-                        } else if (imageUsageInfo.isNotBlank()) {
-                            Text(imageUsageInfo, color = Cyan, style = MaterialTheme.typography.bodySmall)
+        ImageStudioDialog(
+            visible = showImageStudio,
+            prompt = imagePrompt,
+            onPromptChange = { imagePrompt = it },
+            aspectRatio = imageAspectRatio,
+            onAspectRatioChange = { imageAspectRatio = it },
+            usageInfo = imageUsageInfo,
+            usageLoading = imageUsageLoading,
+            references = referenceImages,
+            generating = imageGenerating,
+            error = imageError,
+            onAddReference = { referencePicker.launch("image/*") },
+            onRemoveReference = { index ->
+                referenceImages = referenceImages.filterIndexed { itemIndex, _ -> itemIndex != index }
+            },
+            onGenerate = {
+                val promptText = imagePrompt.trim()
+                val ratio = imageAspectRatio
+                val references = referenceImages
+                imageGenerating = true
+                imageError = ""
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        generateImageRequest(context, accessToken, promptText, ratio, references)
+                    }
+                    if (result.error != null || result.imageBase64 == null) {
+                        imageError = result.error ?: "රූපය ලබාගත නොහැක."
+                    } else {
+                        val id = java.util.UUID.randomUUID().toString()
+                        val bitmap = withContext(Dispatchers.IO) {
+                            try {
+                                storeGeneratedImage(context, id, result.imageBase64)
+                                decodeGeneratedBitmap(result.imageBase64)
+                            } catch (_: Exception) { null }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("1:1", "16:9", "9:16").forEach { ratio ->
-                                if (imageAspectRatio == ratio) {
-                                    Button(onClick = { imageAspectRatio = ratio }, enabled = !imageGenerating) { Text(ratio) }
-                                } else {
-                                    OutlinedButton(onClick = { imageAspectRatio = ratio }, enabled = !imageGenerating) { Text(ratio) }
-                                }
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = { referencePicker.launch("image/*") },
-                            enabled = !imageGenerating && referenceImages.size < 4,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Add reference image (${referenceImages.size}/4)") }
-                        referenceImages.forEachIndexed { index, _ ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Reference image ${index + 1}", color = Cyan, modifier = Modifier.weight(1f))
-                                TextButton(onClick = {
-                                    referenceImages = referenceImages.filterIndexed { itemIndex, _ -> itemIndex != index }
-                                }, enabled = !imageGenerating) { Text("Remove") }
-                            }
-                        }
-                        if (imageError.isNotBlank()) Text(imageError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                        if (imageGenerating) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(8.dp))
-                                Text("රූපය නිර්මාණය කරමින්...", color = Cyan)
-                            }
+                        if (bitmap != null) {
+                            imageBitmaps = imageBitmaps + (id to bitmap)
+                            messages = messages + "ඔබ: Image prompt: " + promptText + " (" + ratio + ")"
+                            messages = messages + "NEXUS_IMAGE:" + id
+                            saveChat(context, messages, localChatId, conversationId, currentUserId)
+                            showImageStudio = false
+                            imagePrompt = ""
+                            referenceImages = emptyList()
+                        } else {
+                            imageError = "නිර්මාණය කළ රූපය විවෘත කළ නොහැක."
                         }
                     }
-                },
-                confirmButton = {
-                    Button(
-                        enabled = imagePrompt.isNotBlank() && !imageGenerating,
-                        onClick = {
-                            val promptText = imagePrompt.trim()
-                            val ratio = imageAspectRatio
-                            val references = referenceImages
-                            imageGenerating = true
-                            imageError = ""
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    generateImageRequest(context, accessToken, promptText, ratio, references)
-                                }
-                                if (result.error != null || result.imageBase64 == null) {
-                                    imageError = result.error ?: "රූපය ලබාගත නොහැක."
-                                } else {
-                                    val id = java.util.UUID.randomUUID().toString()
-                                    val bitmap = withContext(Dispatchers.IO) {
-                                        try {
-                                            storeGeneratedImage(context, id, result.imageBase64)
-                                            decodeGeneratedBitmap(result.imageBase64)
-                                        } catch (_: Exception) { null }
-                                    }
-                                    if (bitmap != null) {
-                                        imageBitmaps = imageBitmaps + (id to bitmap)
-                                        messages = messages + "ඔබ: Image prompt: " + promptText + " (" + ratio + ")"
-                                        messages = messages + "NEXUS_IMAGE:" + id
-                                        saveChat(context, messages, localChatId, conversationId, currentUserId)
-                                        showImageStudio = false
-                                        imagePrompt = ""
-                                        referenceImages = emptyList()
-                                    } else {
-                                        imageError = "නිර්මාණය කළ රූපය විවෘත කළ නොහැක."
-                                    }
-                                }
-                                imageGenerating = false
-                            }
-                        }
-                    ) { Text("Generate") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showImageStudio = false }, enabled = !imageGenerating) { Text("Cancel") }
+                    imageGenerating = false
                 }
-            )
-        }
-    }
+            },
+            onDismiss = { showImageStudio = false }
+        )
 }
 
 private data class ConversationLoadResult(val items: List<RemoteConversation>, val error: String?)
