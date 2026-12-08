@@ -669,6 +669,7 @@ internal fun CleanChatApp(accessToken: String, onLogout: () -> Unit) {
                                     }
                                     if (bitmap != null) {
                                         imageBitmaps = imageBitmaps + (id to bitmap)
+                                        messages = messages + "ඔබ: Image prompt: " + promptText + " (" + ratio + ")"
                                         messages = messages + "NEXUS_IMAGE:" + id
                                         saveChat(context, messages, localChatId, conversationId)
                                         showImageStudio = false
